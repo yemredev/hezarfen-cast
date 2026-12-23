@@ -1073,6 +1073,7 @@ class StreamHandler(BaseHTTPRequestHandler):
             if not daemon.webrtc or not daemon.webrtc.available:
                 self._send_json(503, {"error": "webrtc unavailable"})
                 return
+            daemon.touch_web_client()
             mon = daemon.get_selected_monitor_geometry()
             with daemon.lock:
                 quality = daemon.quality
@@ -1102,6 +1103,7 @@ class StreamHandler(BaseHTTPRequestHandler):
             if not ok:
                 self._send_json(400, {"error": err or "answer rejected"})
                 return
+            daemon.touch_web_client()
             self._send_json(200, {"ok": True})
             return
 
@@ -1113,6 +1115,7 @@ class StreamHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/webrtc/stats":
+            daemon.touch_web_client()
             daemon.record_client_stats(client_ip, body)
             self._send_json(200, {"ok": True})
             return
@@ -1147,6 +1150,7 @@ class StreamHandler(BaseHTTPRequestHandler):
             if not daemon or not daemon.verify_session_token(self._extract_token()):
                 self._send_json(403, {"error": "unauthorized"})
                 return
+            daemon.touch_web_client()
             state = daemon.get_state_dict()
             body = json.dumps(state).encode("utf-8")
             self.send_response(200)
@@ -1608,7 +1612,7 @@ class StreamHandler(BaseHTTPRequestHandler):
         sock = self.request
         try:
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            sock.settimeout(12.0)
+            sock.settimeout(25.0)
         except Exception:
             pass
 
@@ -1920,6 +1924,8 @@ class HezarfenCastDaemon(dbus.service.Object):
         self.vdisplay = VirtualDisplayManager() if VirtualDisplayManager is not None else None
         self.updater = UpdateReminderManager(APP_VERSION) if UpdateReminderManager is not None else None
         self._last_notif_id = 0
+        self._idle_check_gen = 0
+        self._screensaver_cookie = None
         self.scanning = False
         self.ignored_computer_ips = set()
         self.last_stop_ts = 0.0
@@ -2132,9 +2138,9 @@ class HezarfenCastDaemon(dbus.service.Object):
                 try:
                     while p.poll() is None:
                         idle_for = time.time() - self.last_frame_request_ts
-                        if idle_for > 12.0 and self.active_web_clients <= 0:
+                        if idle_for > 90.0 and self.active_web_clients <= 0:
                             with self.lock:
-                                if self.active_device_id == "web-receiver" and (time.time() - self.last_web_poll_ts) > 12.0:
+                                if self.active_device_id == "web-receiver" and (time.time() - self.last_web_poll_ts) > 90.0:
                                     self.status = "idle"
                                     self.active_device_id = ""
                                     self.active_device_name = ""
@@ -2385,10 +2391,39 @@ class HezarfenCastDaemon(dbus.service.Object):
                     except Exception:
                         pass
 
+    def touch_web_client(self):
+        with self.lock:
+            self.last_web_poll_ts = time.time()
+
+    def _inhibit_screensaver(self):
+        if self._screensaver_cookie is not None:
+            return
+        try:
+            bus = self.bus_name.get_bus()
+            obj = bus.get_object("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver")
+            iface = dbus.Interface(obj, "org.freedesktop.ScreenSaver")
+            self._screensaver_cookie = int(iface.Inhibit("Hezarfen Cast", "Screen mirroring active"))
+        except Exception:
+            self._screensaver_cookie = None
+
+    def _uninhibit_screensaver(self):
+        cookie = self._screensaver_cookie
+        self._screensaver_cookie = None
+        if cookie is None:
+            return
+        try:
+            bus = self.bus_name.get_bus()
+            obj = bus.get_object("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver")
+            iface = dbus.Interface(obj, "org.freedesktop.ScreenSaver")
+            iface.UnInhibit(dbus.UInt32(cookie))
+        except Exception:
+            pass
+
     def notify_client_connected(self, client_ip, path):
         with self.lock:
             if self.status not in ("connecting", "casting"):
                 return
+            self._idle_check_gen += 1
             if path in ("/api/webrtc/start", "/ws-fmp4", "/ws-stream", "/stream.ts", "/stream.mp4", "/stream.mjpeg"):
                 self.active_web_clients += 1
                 self.last_web_poll_ts = time.time()
@@ -2435,20 +2470,25 @@ class HezarfenCastDaemon(dbus.service.Object):
 
     def notify_client_disconnected(self, client_ip, path):
         should_schedule_idle = False
+        my_gen = 0
         with self.lock:
             if path in ("/api/webrtc/start", "/ws-fmp4", "/ws-stream", "/stream.ts", "/stream.mp4", "/stream.mjpeg"):
                 self.active_web_clients = max(0, self.active_web_clients - 1)
                 if self.active_web_clients == 0 and self.status == "casting" and self.active_device_id == "web-receiver":
                     should_schedule_idle = True
+                    self._idle_check_gen += 1
+                    my_gen = self._idle_check_gen
         if should_schedule_idle:
             def _maybe_idle():
                 with self.lock:
                     if (
-                        self.status == "casting"
+                        self._idle_check_gen == my_gen
+                        and self.status == "casting"
                         and self.active_device_id == "web-receiver"
                         and self.active_web_clients == 0
                         and (self.webrtc is None or self.webrtc.active_count() == 0)
                         and (time.time() - self.last_config_ts) >= 5.0
+                        and (time.time() - self.last_web_poll_ts) >= 90.0
                     ):
                         self.status = "idle"
                         self.active_device_id = ""
@@ -2458,7 +2498,7 @@ class HezarfenCastDaemon(dbus.service.Object):
                             d["state"] = "available"
                         self._schedule_emit_devices()
                 return False
-            GLib.timeout_add(5500, _maybe_idle)
+            GLib.timeout_add_seconds(90, _maybe_idle)
 
     def resolve_extend_workspace_window(self):
         """Activate hybrid virtual 2nd screen (XRandR virtual monitor first, visible canvas fallback)."""
@@ -2518,13 +2558,7 @@ class HezarfenCastDaemon(dbus.service.Object):
             return
         act = str(action_key)
         if act == "update":
-            url = self.updater.get_state_fields().get("update_url", "")
-            if is_safe_release_url(url):
-                try:
-                    subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                except Exception:
-                    pass
-            self.updater.mark_update_opened()
+            self._start_install_update_async()
             self._schedule_emit_state()
         elif act == "dismiss":
             self.updater.dismiss()
@@ -2570,11 +2604,34 @@ class HezarfenCastDaemon(dbus.service.Object):
         except Exception:
             pass
 
+    def _start_install_update_async(self):
+        if self.updater is None:
+            return False, "Updater unavailable"
+        if self.is_cast_active():
+            return False, "Stop casting before updating"
+        def _worker():
+            self.updater.install_update(
+                on_status=lambda _st, _err: self._schedule_emit_state(),
+                is_cast_active=self.is_cast_active,
+            )
+            self._schedule_emit_state()
+        threading.Thread(target=_worker, daemon=True).start()
+        return True, "Update started"
+
     def _run_update_check_async(self, force=False):
         if self.updater is None:
             return
         def _worker():
             fields = self.updater.check_now(force=force)
+            if (
+                fields.get("update_available")
+                and fields.get("auto_update_enabled")
+                and fields.get("install_method") == "user_install"
+                and not self.is_cast_active()
+                and not fields.get("update_status")
+            ):
+                self._start_install_update_async()
+                return
             if self.updater.is_reminder_due():
                 self.updater.mark_notified()
                 GLib.idle_add(self._send_update_notification, fields)
@@ -2590,11 +2647,20 @@ class HezarfenCastDaemon(dbus.service.Object):
             return True
         if self.updater.should_check():
             self._run_update_check_async(force=False)
-        elif self.updater.is_reminder_due():
+        else:
             fields = self.updater.get_state_fields()
-            self.updater.mark_notified()
-            self._send_update_notification(fields)
-            self._schedule_emit_state()
+            if (
+                fields.get("update_available")
+                and fields.get("auto_update_enabled")
+                and fields.get("install_method") == "user_install"
+                and not self.is_cast_active()
+                and not fields.get("update_status")
+            ):
+                self._start_install_update_async()
+            elif self.updater.is_reminder_due():
+                self.updater.mark_notified()
+                self._send_update_notification(fields)
+                self._schedule_emit_state()
         return True
 
     def get_state_dict(self):
@@ -4301,7 +4367,7 @@ class HezarfenCastDaemon(dbus.service.Object):
         self.stop_all_stream_processes()
         if self.status in ("connecting", "casting") and self.selected_monitor == "extend-ws2":
             self.get_selected_monitor_geometry()
-        if self.status in ("connecting", "casting") and self.audio_enabled and self.active_protocol in ("chromecast", "dlna", "airplay"):
+        if self.status in ("connecting", "casting") and self.audio_enabled:
             self.ensure_audio_keepalive()
         if cast_ref is not None:
             def _reload_cc():
@@ -4363,7 +4429,8 @@ class HezarfenCastDaemon(dbus.service.Object):
 
         if self.selected_monitor == "extend-ws2":
             self.get_selected_monitor_geometry()
-        if self.audio_enabled and chosen_engine in ("dlna", "airplay"):
+        self._inhibit_screensaver()
+        if self.audio_enabled:
             self.ensure_audio_keepalive()
         self._schedule_emit_devices()
 
@@ -4413,6 +4480,7 @@ class HezarfenCastDaemon(dbus.service.Object):
             miracast_sink = self.active_miracast_sink_path
             self.active_miracast_sink_path = ""
 
+        self._uninhibit_screensaver()
         self.stop_all_stream_processes()
         _cleanup_hls_files()
 
@@ -4511,6 +4579,20 @@ class HezarfenCastDaemon(dbus.service.Object):
         if self.updater is None:
             return dbus.Boolean(False)
         res = self.updater.set_enabled(bool(enabled))
+        self._schedule_emit_state()
+        return dbus.Boolean(res)
+
+    @dbus.service.method(DBUS_INTERFACE, in_signature="", out_signature="(bs)")
+    def InstallUpdate(self):
+        ok, msg = self._start_install_update_async()
+        self._schedule_emit_state()
+        return (dbus.Boolean(bool(ok)), dbus.String(str(msg)))
+
+    @dbus.service.method(DBUS_INTERFACE, in_signature="b", out_signature="b")
+    def SetAutoUpdateEnabled(self, enabled):
+        if self.updater is None:
+            return dbus.Boolean(False)
+        res = self.updater.set_auto_update(bool(enabled))
         self._schedule_emit_state()
         return dbus.Boolean(res)
 

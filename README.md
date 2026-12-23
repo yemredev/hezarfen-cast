@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/jigerdev/hezarfen-cast/releases/latest"><img src="https://img.shields.io/github/v/release/jigerdev/hezarfen-cast?color=0081ff&label=Release" alt="Latest Release" /></a>
+  <a href="https://github.com/yemredev/hezarfen-cast/releases/latest"><img src="https://img.shields.io/github/v/release/yemredev/hezarfen-cast?color=0081ff&label=Release" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="GPLv3 License" />
   <img src="https://img.shields.io/badge/Platform-Linux%20(X11)-orange.svg" alt="Linux Platform" />
   <img src="https://img.shields.io/badge/Transport-WebRTC%20GPU%20H.264%20%2B%20Opus-2ecc71.svg" alt="WebRTC GPU H.264" />
@@ -25,7 +25,7 @@
 </p>
 
 <p align="center">
-  <strong>What's new:</strong> <a href="CHANGELOG.md">Changelog</a> · <a href="https://github.com/jigerdev/hezarfen-cast/releases">All releases</a> · <a href="ROADMAP.md">Roadmap</a>
+  <strong>What's new:</strong> <a href="CHANGELOG.md">Changelog</a> · <a href="https://github.com/yemredev/hezarfen-cast/releases">All releases</a> · <a href="ROADMAP.md">Roadmap</a>
 </p>
 
 <p align="center">
@@ -64,20 +64,20 @@ Switch anytime from **Tray Icon** in the control window, right-clicking the tray
 Pick the easiest option for your Linux distribution:
 
 ### 1. Debian / Ubuntu / Linux Mint / Deepin (`.deb`)
-Download the `.deb` package from [**Latest Release**](https://github.com/jigerdev/hezarfen-cast/releases/latest) and install:
+Download the `.deb` package from [**Latest Release**](https://github.com/yemredev/hezarfen-cast/releases/latest) and install:
 ```bash
 sudo apt install ./hezarfen-cast_*_all.deb
 ```
 
 ### 2. Fedora / RHEL / openSUSE (`.rpm`)
-Download the `.rpm` package from [**Latest Release**](https://github.com/jigerdev/hezarfen-cast/releases/latest) and install:
+Download the `.rpm` package from [**Latest Release**](https://github.com/yemredev/hezarfen-cast/releases/latest) and install:
 ```bash
 sudo dnf install ./hezarfen-cast-*.noarch.rpm
 ```
 
 ### 3. Arch / Manjaro / Any Distro (Auto Installer)
 ```bash
-git clone https://github.com/jigerdev/hezarfen-cast.git
+git clone https://github.com/yemredev/hezarfen-cast.git
 cd hezarfen-cast
 ./install.sh
 ```
@@ -147,7 +147,7 @@ docker pull ghcr.io/jigerdev/hezarfen-cast:latest
 - **Stuttering on weak 2.4 GHz Wi-Fi:** Switch quality from `1080p 60 FPS` to **`1080p 30 FPS`** or **`720p 60 FPS`** directly in the control window.
 - **Does it work on Wayland?** Screen capture currently uses **X11** (`ximagesrc` / `x11grab`). If you are on a GNOME or KDE Wayland session, switch to an Xorg login session (Wayland support through the XDG Desktop Portal is on the [roadmap](ROADMAP.md#next)).
 - **Empty 2nd Screen (Extend Display):** Switch to **2nd Screen (Extend)** in the tray or Deepin Dock. Hezarfen Cast first tries to activate a real XRandR virtual/disconnected output (verified live, with automatic cleanup when stopped); if your GPU driver blocks disconnected outputs, it falls back seamlessly to a visible 2nd-screen canvas on your current workspace (you can also enable the kernel `vkms` module for true edge-extend).
-- **Update Reminders:** Hezarfen Cast passively checks GitHub Releases (`ETag` cached) and reminds you every **15 minutes** when a new version is out, backing off to **30 minutes** on first dismissal and **1 hour** afterwards. Zero telemetry — you can disable reminders anytime from the tray menu or `HEZARFEN_DISABLE_UPDATE_CHECK=1`.
+- **Update Reminders & Auto-Update:** Hezarfen Cast passively checks GitHub Releases (`ETag` cached) and reminds you every **15 minutes** when a new version is out, backing off to **30 minutes** on first dismissal and **1 hour** afterwards. Click **Update** in the window/notification (or run `hezarfen-cast --update`) to download, verify `SHA256SUMS.txt`, and upgrade cleanly — `install.sh` setups can also auto-update when idle. Zero telemetry; disable anytime from the tray menu or `HEZARFEN_DISABLE_UPDATE_CHECK=1`.
 - **Tray icon doesn't show on GNOME:** Enable the **AppIndicator and KStatusNotifierItem Support** GNOME extension, or pin **Hezarfen Cast** to your Dock / bind a shortcut to `hezarfen-cast --window`.
 
 ---
@@ -199,6 +199,6 @@ journalctl --user -u hezarfen-daemon.service -f
 
 Contributions, bug reports, and pull requests (especially Wayland `pipewiresrc` portal capture and additional Smart TV engines) are warmly welcome!
 
-Found a bug? [Open a bug report](https://github.com/jigerdev/hezarfen-cast/issues/new/choose). Security issue? See [SECURITY.md](SECURITY.md). To get notified about new versions, use **Watch → Custom → Releases** on GitHub.
+Found a bug? [Open a bug report](https://github.com/yemredev/hezarfen-cast/issues/new/choose). Security issue? See [SECURITY.md](SECURITY.md). To get notified about new versions, use **Watch → Custom → Releases** on GitHub.
 
 This project is free software licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE) for details.

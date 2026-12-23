@@ -653,14 +653,23 @@ void CastPopupApplet::setupUi()
     m_updateNowBtn->setCursor(Qt::PointingHandCursor);
     m_updateNowBtn->setFixedHeight(24);
     connect(m_updateNowBtn, &QPushButton::clicked, this, [this]() {
-        const QString url = m_updateUrl.isEmpty()
-                                ? QStringLiteral("https://github.com/jigerdev/hezarfen-cast/releases")
-                                : m_updateUrl;
-        if (url.startsWith(QStringLiteral("https://github.com/jigerdev/hezarfen-cast/releases/")) ||
-            url == QStringLiteral("https://github.com/jigerdev/hezarfen-cast/releases")) {
-            QDesktopServices::openUrl(QUrl(url));
+        if (m_updateNowBtn->property("openRelease").toBool()) {
+            const QString url = m_updateUrl.isEmpty()
+                                    ? QStringLiteral("https://github.com/yemredev/hezarfen-cast/releases")
+                                    : m_updateUrl;
+            if (url.startsWith(QStringLiteral("https://github.com/yemredev/hezarfen-cast/releases/")) ||
+                url.startsWith(QStringLiteral("https://github.com/jigerdev/hezarfen-cast/releases/")) ||
+                url == QStringLiteral("https://github.com/yemredev/hezarfen-cast/releases")) {
+                QDesktopServices::openUrl(QUrl(url));
+            }
+            m_updateBanner->hide();
+            return;
         }
-        m_updateBanner->hide();
+        m_updateNowBtn->setEnabled(false);
+        m_updateLabel->setText(trEn("Güncelleme başlatılıyor...", "Starting update..."));
+        QDBusMessage call = QDBusMessage::createMethodCall(
+            kService, kPath, kInterface, QStringLiteral("InstallUpdate"));
+        QDBusConnection::sessionBus().asyncCall(call);
     });
     m_updateLaterBtn = new QPushButton(trEn("Daha Sonra", "Later"), m_updateBanner);
     m_updateLaterBtn->setObjectName(QStringLiteral("selectorBtn"));
@@ -1256,14 +1265,44 @@ void CastPopupApplet::onDBusStateChanged(const QDBusMessage &msg)
 
     const bool updAvail = st.value(QStringLiteral("update_available"), false).toBool();
     const QString updVer = st.value(QStringLiteral("update_version")).toString();
+    const QString updStatus = st.value(QStringLiteral("update_status")).toString();
+    const QString updErr = st.value(QStringLiteral("update_error")).toString();
     m_updateUrl = st.value(QStringLiteral("update_url")).toString();
     const int snoozeMin = st.value(QStringLiteral("update_next_snooze_min"), 30).toInt();
-    if (m_updateBanner && m_updateLabel && m_updateLaterBtn) {
-        if (updAvail && !updVer.isEmpty()) {
-            m_updateLabel->setText(trEn("Yeni sürüm: v%1", "New update: v%1").arg(updVer));
+    if (m_updateBanner && m_updateLabel && m_updateNowBtn && m_updateLaterBtn) {
+        if (updStatus == QStringLiteral("checking") ||
+            updStatus == QStringLiteral("downloading") ||
+            updStatus == QStringLiteral("verifying") ||
+            updStatus == QStringLiteral("installing") ||
+            updStatus == QStringLiteral("restarting")) {
+            QString stTxt = trEn("Güncelleniyor...", "Updating...");
+            if (updStatus == QStringLiteral("downloading")) stTxt = trEn("İndiriliyor: v%1...", "Downloading v%1...").arg(updVer);
+            else if (updStatus == QStringLiteral("verifying")) stTxt = trEn("SHA-256 doğrulanıyor...", "Verifying SHA-256...");
+            else if (updStatus == QStringLiteral("installing")) stTxt = trEn("Güncelleme kuruluyor...", "Installing update...");
+            else if (updStatus == QStringLiteral("restarting")) stTxt = trEn("Servis yeniden başlatılıyor...", "Restarting services...");
+            m_updateLabel->setText(stTxt);
+            m_updateNowBtn->setEnabled(false);
+            m_updateLaterBtn->hide();
+            m_updateBanner->show();
+        } else if (updStatus == QStringLiteral("error") && !updErr.isEmpty()) {
+            m_updateLabel->setText(trEn("Hata: %1", "Error: %1").arg(updErr.left(34)));
+            m_updateNowBtn->setProperty("openRelease", true);
+            m_updateNowBtn->setText(trEn("İndir", "Open"));
+            m_updateNowBtn->setEnabled(true);
             m_updateLaterBtn->setText(snoozeMin >= 60
                                           ? trEn("1 sa sonra", "Later (1h)")
                                           : trEn("30 dk sonra", "Later (30m)"));
+            m_updateLaterBtn->show();
+            m_updateBanner->show();
+        } else if (updAvail && !updVer.isEmpty()) {
+            m_updateLabel->setText(trEn("Yeni sürüm: v%1", "New update: v%1").arg(updVer));
+            m_updateNowBtn->setProperty("openRelease", false);
+            m_updateNowBtn->setText(trEn("Güncelle", "Update"));
+            m_updateNowBtn->setEnabled(true);
+            m_updateLaterBtn->setText(snoozeMin >= 60
+                                          ? trEn("1 sa sonra", "Later (1h)")
+                                          : trEn("30 dk sonra", "Later (30m)"));
+            m_updateLaterBtn->show();
             m_updateBanner->show();
         } else {
             m_updateBanner->hide();

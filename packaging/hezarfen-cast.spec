@@ -1,11 +1,11 @@
-%{!?_version: %define _version 1.1.0}
+%{!?_version: %define _version 1.2.0}
 
 Name:           hezarfen-cast
 Version:        %{_version}
 Release:        1%{?dist}
 Summary:        Ultra-low-latency Linux screen mirroring via GPU WebRTC (H.264 + Opus)
 License:        GPL-3.0-or-later
-URL:            https://github.com/jigerdev/hezarfen-cast
+URL:            https://github.com/yemredev/hezarfen-cast
 BuildArch:      noarch
 
 Requires:       python3

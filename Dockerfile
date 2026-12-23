@@ -2,7 +2,7 @@ FROM debian:bookworm-slim
 
 LABEL org.opencontainers.image.title="Hezarfen Cast"
 LABEL org.opencontainers.image.description="Ultra-low-latency Linux screen mirroring daemon (WebRTC GPU H.264 + Opus)"
-LABEL org.opencontainers.image.source="https://github.com/jigerdev/hezarfen-cast"
+LABEL org.opencontainers.image.source="https://github.com/yemredev/hezarfen-cast"
 LABEL org.opencontainers.image.licenses="GPL-3.0-or-later"
 
 ENV DEBIAN_FRONTEND=noninteractive \

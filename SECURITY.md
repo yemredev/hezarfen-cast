@@ -5,7 +5,7 @@ Only the latest release receives security fixes.
 
 ## Reporting a vulnerability
 Please do not open a public issue. Report privately through
-[GitHub private vulnerability reporting](https://github.com/jigerdev/hezarfen-cast/security/advisories/new).
+[GitHub private vulnerability reporting](https://github.com/yemredev/hezarfen-cast/security/advisories/new).
 Include the version (`hezarfen-cast --version`), your distribution and the steps to
 reproduce. You will get a reply within 7 days. Fixes are announced in the Security
 section of [CHANGELOG.md](CHANGELOG.md).

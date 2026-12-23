@@ -53,7 +53,7 @@ ASSETS_DIR = os.path.join(ROOT_DIR, "assets")
 ICONS_DIR = os.path.join(ASSETS_DIR, "icons")
 DAEMON_SCRIPT = os.path.join(ROOT_DIR, "daemon", "hezarfen_daemon.py")
 SETTINGS_FILE = os.path.expanduser("~/.config/hezarfen-cast/settings.json")
-RELEASES_URL = "https://github.com/jigerdev/hezarfen-cast/releases"
+RELEASES_URL = "https://github.com/yemredev/hezarfen-cast/releases"
 
 
 def get_app_version():
@@ -392,6 +392,11 @@ class HezarfenTrayApp:
         self.mi_upd_rem.connect("toggled", self._on_toggle_update_reminders)
         self.tray_menu.append(self.mi_upd_rem)
 
+        self.mi_auto_upd = Gtk.CheckMenuItem(label="Auto-Update When Idle")
+        self.mi_auto_upd.set_active(True)
+        self.mi_auto_upd.connect("toggled", self._on_toggle_auto_update)
+        self.tray_menu.append(self.mi_auto_upd)
+
         mi_ver = Gtk.MenuItem(label=f"Version v{APP_VERSION} • Releases")
         mi_ver.connect("activate", lambda *_: webbrowser.open(RELEASES_URL))
         self.tray_menu.append(mi_ver)
@@ -689,10 +694,33 @@ class HezarfenTrayApp:
 
         upd_avail = bool(st.get("update_available", False))
         upd_ver = str(st.get("update_version", "") or "")
+        upd_status = str(st.get("update_status", "") or "")
+        upd_err = str(st.get("update_error", "") or "")
         self._update_url = str(st.get("update_url", "") or RELEASES_URL)
         snooze_min = int(st.get("update_next_snooze_min", 30) or 30)
-        if upd_avail and upd_ver:
+        if upd_status in ("checking", "downloading", "verifying", "installing", "restarting"):
+            status_labels = {
+                "checking": "Checking for update...",
+                "downloading": f"Downloading v{upd_ver}...",
+                "verifying": "Verifying SHA-256...",
+                "installing": "Installing update...",
+                "restarting": "Restarting services...",
+            }
+            self.lbl_update.set_text(status_labels.get(upd_status, "Updating..."))
+            self.btn_update_now.set_sensitive(False)
+            self.btn_update_later.hide()
+            self.update_banner.show_all()
+            self.btn_update_later.hide()
+        elif upd_status == "error" and upd_err:
+            self.lbl_update.set_text(f"Update error: {upd_err[:42]}")
+            self.btn_update_now.set_label("Open Release")
+            self.btn_update_now.set_sensitive(True)
+            self.btn_update_later.set_label("Later (1h)" if snooze_min >= 60 else "Later (30m)")
+            self.update_banner.show_all()
+        elif upd_avail and upd_ver:
             self.lbl_update.set_text(f"New update: v{upd_ver}")
+            self.btn_update_now.set_label("Update")
+            self.btn_update_now.set_sensitive(True)
             self.btn_update_later.set_label("Later (1h)" if snooze_min >= 60 else "Later (30m)")
             self.update_banner.show_all()
         else:
@@ -708,6 +736,7 @@ class HezarfenTrayApp:
         self._updating_ui = True
         try:
             self.mi_upd_rem.set_active(bool(st.get("update_reminders_enabled", True)))
+            self.mi_auto_upd.set_active(bool(st.get("auto_update_enabled", True)))
             q = str(st.get("quality", "1080p60"))
             self.cmb_quality.set_active_id(q)
             eng = str(st.get("preferred_engine", "auto"))
@@ -913,10 +942,36 @@ class HezarfenTrayApp:
             self._set_icon_style(sid)
 
     def _on_update_now_clicked(self, *_args):
+        if self.btn_update_now.get_label() == "Open Release":
+            url = self._update_url or RELEASES_URL
+            if url.startswith("https://github.com/yemredev/hezarfen-cast/releases/") or url.startswith("https://github.com/jigerdev/hezarfen-cast/releases/"):
+                webbrowser.open(url)
+            self.update_banner.hide()
+            return
+        if self.iface:
+            try:
+                ok, msg = self.iface.InstallUpdate()
+                if not ok:
+                    self.lbl_update.set_text(str(msg)[:48])
+                    self.btn_update_now.set_label("Open Release")
+                else:
+                    self.lbl_update.set_text("Downloading update...")
+                    self.btn_update_now.set_sensitive(False)
+                return
+            except Exception:
+                pass
         url = self._update_url or RELEASES_URL
-        if url.startswith("https://github.com/jigerdev/hezarfen-cast/releases/"):
+        if url.startswith("https://github.com/yemredev/hezarfen-cast/releases/") or url.startswith("https://github.com/jigerdev/hezarfen-cast/releases/"):
             webbrowser.open(url)
         self.update_banner.hide()
+
+    def _on_toggle_auto_update(self, item):
+        if self._updating_ui or not self.iface:
+            return
+        try:
+            self.iface.SetAutoUpdateEnabled(bool(item.get_active()))
+        except Exception:
+            pass
 
     def _on_update_later_clicked(self, *_args):
         self.update_banner.hide()
@@ -965,9 +1020,23 @@ class _TraySingleInstance(dbus.service.Object):
         return dbus.Boolean(True)
 
 
+def _run_cli_update():
+    daemon_dir = os.path.join(ROOT_DIR, "daemon")
+    if daemon_dir not in sys.path:
+        sys.path.insert(0, daemon_dir)
+    from hezarfen_updater import UpdateReminderManager
+    mgr = UpdateReminderManager(APP_VERSION)
+    ok, msg = mgr.install_update(
+        on_status=lambda st, err: print(f"[hezarfen-cast] {st}" + (f": {err}" if err else ""), flush=True),
+    )
+    print(f"[hezarfen-cast] {msg}")
+    return 0 if ok or "Already up to date" in msg else 1
+
+
 def main():
     parser = argparse.ArgumentParser(description="Hezarfen Cast - Universal Linux Screen Mirroring")
     parser.add_argument("--version", action="version", version=f"Hezarfen Cast {APP_VERSION}")
+    parser.add_argument("--update", action="store_true", help="Download, SHA-256 verify, and install the latest release")
     parser.add_argument("--window", action="store_true", help="Open the control window immediately")
     parser.add_argument(
         "--icon-style",
@@ -976,6 +1045,8 @@ def main():
         help="Set system tray icon style (hezarfen, minimal, wing, classic)",
     )
     args = parser.parse_args()
+    if args.update:
+        sys.exit(_run_cli_update())
 
     dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
     bus = dbus.SessionBus()

@@ -213,6 +213,8 @@ class WebRTCSession:
         self.manager = manager
         self.created_ts = time.time()
         self.answered = False
+        self.counted = False
+        self._disc_gen = 0
         self.closed = False
         self.pipeline = None
         self.webrtc = None
@@ -432,11 +434,14 @@ class WebRTCSession:
             GstWebRTC.WebRTCICEConnectionState.CONNECTED,
             GstWebRTC.WebRTCICEConnectionState.COMPLETED,
         ):
+            self._disc_gen += 1
             _log(f"ICE connected ({self.sid}, client={self.client_ip})")
             self._request_keyframe()
         elif st == GstWebRTC.WebRTCICEConnectionState.DISCONNECTED:
+            self._disc_gen += 1
+            my_gen = self._disc_gen
             def _close_if_still_disc():
-                if not self.closed and self.webrtc is not None:
+                if not self.closed and self.webrtc is not None and self._disc_gen == my_gen:
                     cur = self.webrtc.get_property("ice-connection-state")
                     if cur in (
                         GstWebRTC.WebRTCICEConnectionState.DISCONNECTED,
@@ -446,7 +451,7 @@ class WebRTCSession:
                         _log(f"ICE stayed disconnected -> closing {self.sid}")
                         self.manager.close_session(self.sid)
                 return False
-            GLib.timeout_add(4500, _close_if_still_disc)
+            GLib.timeout_add(12000, _close_if_still_disc)
         elif st in (
             GstWebRTC.WebRTCICEConnectionState.FAILED,
             GstWebRTC.WebRTCICEConnectionState.CLOSED,
@@ -556,6 +561,7 @@ class WebRTCManager:
             return None, "", err
 
         if self.on_client_change:
+            sess.counted = True
             try:
                 self.on_client_change(client_ip, True)
             except Exception:
@@ -582,7 +588,8 @@ class WebRTCManager:
         if sess is None:
             return
         GLib.idle_add(sess.close_on_glib)
-        if self.on_client_change:
+        if sess.counted and self.on_client_change:
+            sess.counted = False
             try:
                 self.on_client_change(sess.client_ip, False)
             except Exception:

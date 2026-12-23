@@ -115,6 +115,9 @@ class _FakeDaemon:
     def record_client_stats(self, *_args):
         pass
 
+    def touch_web_client(self):
+        pass
+
 
 class SecurityP0Tests(unittest.TestCase):
     def setUp(self):

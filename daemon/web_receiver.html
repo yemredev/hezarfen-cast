@@ -124,6 +124,8 @@
     let pc = null;
     let webrtcSessionId = null;
     let webrtcEverConnected = false;
+    let webrtcRetryDelay = 600;
+    let wakeLockSentinel = null;
     let webrtcRetryTimer = null;
     let webrtcStatsTimer = null;
     let statusWatchTimer = null;
@@ -141,6 +143,28 @@
       const sep = url.indexOf('?') === -1 ? '?' : '&';
       return url + sep + 'k=' + encodeURIComponent(SESSION_TOKEN);
     }
+
+    async function acquireWakeLock() {
+      try {
+        if (navigator.wakeLock && !wakeLockSentinel) {
+          wakeLockSentinel = await navigator.wakeLock.request('screen');
+          wakeLockSentinel.addEventListener('release', () => { wakeLockSentinel = null; });
+        }
+      } catch (_) {}
+    }
+
+    function releaseWakeLock() {
+      if (wakeLockSentinel) {
+        try { wakeLockSentinel.release(); } catch (_) {}
+        wakeLockSentinel = null;
+      }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && activeMode !== 'stopped') {
+        acquireWakeLock();
+      }
+    });
 
     async function checkCastStillActive() {
       if (!SESSION_TOKEN) return false;
@@ -317,7 +341,7 @@
           tryPlayVideo(videoEl);
         };
 
-        const scheduleReconnectOrFallback = () => {
+        const scheduleReconnectOrFallback = async () => {
           if (pc !== peer) return;
           if (connectTimer) {
             clearTimeout(connectTimer);
@@ -325,8 +349,17 @@
           }
           cleanupWebRTC(true);
           if (webrtcEverConnected) {
+            const stillActive = await checkCastStillActive();
+            if (!stillActive) {
+              activeMode = 'stopped';
+              releaseWakeLock();
+              showToast('Casting Stopped', true, 0);
+              return;
+            }
             showToast('Reconnecting...', true, 0);
-            webrtcRetryTimer = setTimeout(startWebRTC, 450);
+            const delay = webrtcRetryDelay;
+            webrtcRetryDelay = Math.min(3000, Math.round(webrtcRetryDelay * 1.6));
+            webrtcRetryTimer = setTimeout(startWebRTC, delay);
           } else {
             startMseStream();
           }
@@ -337,6 +370,8 @@
           const st = peer.iceConnectionState;
           if (st === 'connected' || st === 'completed') {
             webrtcEverConnected = true;
+            webrtcRetryDelay = 600;
+            acquireWakeLock();
             if (connectTimer) {
               clearTimeout(connectTimer);
               connectTimer = null;
@@ -359,6 +394,7 @@
                     if (!stObj || pc !== peer) return;
                     if (stObj.status === 'idle') {
                       activeMode = 'stopped';
+                      releaseWakeLock();
                       showToast('Casting Stopped', true, 0);
                       cleanupWebRTC(false);
                       return;
@@ -373,6 +409,8 @@
               }, 1200);
             }
             if (!webrtcStatsTimer && typeof peer.getStats === 'function') {
+              let lastDecodedFrames = -1;
+              let frozenTicks = 0;
               webrtcStatsTimer = setInterval(() => {
                 if (pc !== peer) return;
                 peer.getStats().then((report) => {
@@ -390,6 +428,19 @@
                       s.res = (r.frameWidth || 0) + 'x' + (r.frameHeight || 0);
                     }
                   });
+                  if (typeof s.dec === 'number' && s.dec > 0 && !videoEl.paused) {
+                    if (s.dec === lastDecodedFrames) {
+                      frozenTicks += 1;
+                      if (frozenTicks >= 3) {
+                        frozenTicks = 0;
+                        scheduleReconnectOrFallback();
+                        return;
+                      }
+                    } else {
+                      lastDecodedFrames = s.dec;
+                      frozenTicks = 0;
+                    }
+                  }
                   if (Object.keys(s).length > 0) {
                     fetch(withToken('/api/webrtc/stats'), {
                       method: 'POST',
@@ -407,7 +458,7 @@
               if (pc === peer && (peer.iceConnectionState === 'disconnected' || peer.iceConnectionState === 'failed')) {
                 scheduleReconnectOrFallback();
               }
-            }, 1800);
+            }, 5000);
           }
         };
 
@@ -509,8 +560,19 @@
           const chunk = queue.shift();
           try {
             sb.appendBuffer(chunk);
-          } catch (_) {
+          } catch (err) {
             appending = false;
+            if (err && err.name === 'QuotaExceededError' && videoEl.buffered.length > 0 && !sb.updating) {
+              try {
+                const start = videoEl.buffered.start(0);
+                const trimTo = Math.max(start + 0.1, videoEl.currentTime - 1.0);
+                if (trimTo > start) {
+                  queue.unshift(chunk);
+                  sb.remove(start, trimTo);
+                  return;
+                }
+              } catch (_) {}
+            }
             queue.length = 0;
           }
         }

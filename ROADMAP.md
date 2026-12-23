@@ -1,7 +1,7 @@
 # Roadmap
 
 This page shows direction, not dates or promises. What goes into each release is
-tracked in [milestones](https://github.com/jigerdev/hezarfen-cast/milestones);
+tracked in [milestones](https://github.com/yemredev/hezarfen-cast/milestones);
 what already shipped is in [CHANGELOG.md](CHANGELOG.md).
 
 _Last reviewed: 2026-12-23_
@@ -23,8 +23,8 @@ _Last reviewed: 2026-12-23_
 
 ## Not planned
 - Telemetry or usage tracking.
-- A built-in silent auto-installer/self-updater (updates come from your package manager or official Releases).
+- Unverified/unsigned binary patching (official upgrades always verify `SHA256SUMS.txt` from GitHub Releases or come from your system package manager).
 - Versions for other desktop operating systems.
 
 Have an idea? Open a
-[feature request](https://github.com/jigerdev/hezarfen-cast/issues/new?template=feature_request.yml).
+[feature request](https://github.com/yemredev/hezarfen-cast/issues/new?template=feature_request.yml).

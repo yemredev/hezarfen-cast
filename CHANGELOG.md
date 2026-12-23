@@ -10,6 +10,19 @@ the systemd unit names.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-23
+
+### Added
+- **SHA-256 Verified In-App & Auto-Updater:** Added `install_update()` to `daemon/hezarfen_updater.py`, `InstallUpdate` / `SetAutoUpdateEnabled` D-Bus methods, `hezarfen-cast --update` CLI flag, and **Auto-Update When Idle** toggle in the tray menu. Every download is verified against `SHA256SUMS.txt` (`hmac.compare_digest`), tarballs reject path traversal / escaping symlinks, and active casts are never interrupted.
+- **Desktop Screensaver & Screen Wake Lock:** Daemon inhibits `org.freedesktop.ScreenSaver` during active casts (`UnInhibit` on stop), and the browser receiver acquires `navigator.wakeLock` so long mirroring sessions do not blank or drop.
+
+### Fixed
+- **Long-Session Disconnects ("kicked out after a while"):** Fixed premature idle teardown caused by WebRTC `counted` session asymmetry, a 5.5-second idle timer, missing `last_web_poll_ts` heartbeats on `/api/status` & `/api/webrtc/stats`, and PipeWire audio sink suspension during silence in WebRTC mode (`ensure_audio_keepalive()` now runs for all audio-enabled casts).
+- **Resilient WebRTC / MSE Recovery:** Increased GStreamer ICE `DISCONNECTED` tolerance to 12 seconds with generation cancellation, added browser receiver freeze detection (12s decoded-frame watchdog), exponential reconnect backoff, and MSE `QuotaExceededError` buffer trimming.
+
+### Changed
+- Updated repository URLs from `jigerdev/hezarfen-cast` to `yemredev/hezarfen-cast` (both prefixes remain accepted for backward compatibility).
+
 ## [1.1.0] - 2026-12-23
 
 ### Added
@@ -62,7 +75,8 @@ the systemd unit names.
 - Pairing keys are written atomically with `0600` permissions.
 - The installer builds the Deepin Dock plugin in a private temporary directory.
 
-[Unreleased]: https://github.com/jigerdev/hezarfen-cast/compare/v1.1.0...HEAD
-[1.1.0]: https://github.com/jigerdev/hezarfen-cast/compare/v1.0.1...v1.1.0
-[1.0.1]: https://github.com/jigerdev/hezarfen-cast/compare/v1.0.0...v1.0.1
-[1.0.0]: https://github.com/jigerdev/hezarfen-cast/releases/tag/v1.0.0
+[Unreleased]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/yemredev/hezarfen-cast/compare/v1.1.0...v1.2.0
+[1.1.0]: https://github.com/yemredev/hezarfen-cast/compare/v1.0.1...v1.1.0
+[1.0.1]: https://github.com/yemredev/hezarfen-cast/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/yemredev/hezarfen-cast/releases/tag/v1.0.0

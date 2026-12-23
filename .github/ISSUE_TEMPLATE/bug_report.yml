@@ -6,7 +6,7 @@ body:
     attributes:
       value: >
         Thanks for reporting! Security problems go to the
-        [private reporting form](https://github.com/jigerdev/hezarfen-cast/security/advisories/new) instead.
+        [private reporting form](https://github.com/yemredev/hezarfen-cast/security/advisories/new) instead.
   - type: input
     id: version
     attributes:
