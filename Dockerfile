@@ -14,10 +14,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       gir1.2-gtk-3.0 gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 gir1.2-gst-plugins-bad-1.0 \
       gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
       gstreamer1.0-plugins-ugly gstreamer1.0-nice gstreamer1.0-x \
-      ffmpeg avahi-utils wmctrl xdotool x11-utils pulseaudio-utils ca-certificates \
+      ffmpeg avahi-utils wmctrl xdotool x11-utils x11-xserver-utils pulseaudio-utils ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/hezarfen-cast
+COPY VERSION ./VERSION
 COPY daemon/ ./daemon/
 COPY ui/ ./ui/
 COPY assets/ ./assets/

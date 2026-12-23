@@ -67,6 +67,8 @@ private:
     QString m_encoderName;
     QString m_lastError;
     QString m_streamUrl;
+    QString m_vdisplayInfo;
+    QString m_updateUrl;
     QString m_lastDevicesSignature;
 
     int m_spinnerAngle = 0;
@@ -90,6 +92,11 @@ private:
     QLabel *m_statusSubLabel = nullptr;
     QPushButton *m_scanButton = nullptr;
     QPushButton *m_stopButton = nullptr;
+
+    QFrame *m_updateBanner = nullptr;
+    QLabel *m_updateLabel = nullptr;
+    QPushButton *m_updateNowBtn = nullptr;
+    QPushButton *m_updateLaterBtn = nullptr;
 
     QPushButton *m_modeMirrorButton = nullptr;
     QPushButton *m_modeExtendButton = nullptr;

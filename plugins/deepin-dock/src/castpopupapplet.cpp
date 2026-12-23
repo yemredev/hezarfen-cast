@@ -639,6 +639,45 @@ void CastPopupApplet::setupUi()
     statusLayout->addWidget(m_stopButton);
     rootLayout->addWidget(statusFrame);
 
+    // 1b. Compact Escalating Update Banner (hidden until update_available is true)
+    m_updateBanner = new QFrame(this);
+    m_updateBanner->setObjectName(QStringLiteral("cardFrame"));
+    auto *updLayout = new QHBoxLayout(m_updateBanner);
+    updLayout->setContentsMargins(10, 6, 10, 6);
+    updLayout->setSpacing(6);
+    m_updateLabel = new QLabel(m_updateBanner);
+    m_updateLabel->setTextFormat(Qt::PlainText);
+    m_updateLabel->setFont(DFontSizeManager::instance()->t9());
+    m_updateNowBtn = new QPushButton(trEn("Güncelle", "Update"), m_updateBanner);
+    m_updateNowBtn->setObjectName(QStringLiteral("primaryBtn"));
+    m_updateNowBtn->setCursor(Qt::PointingHandCursor);
+    m_updateNowBtn->setFixedHeight(24);
+    connect(m_updateNowBtn, &QPushButton::clicked, this, [this]() {
+        const QString url = m_updateUrl.isEmpty()
+                                ? QStringLiteral("https://github.com/jigerdev/hezarfen-cast/releases")
+                                : m_updateUrl;
+        if (url.startsWith(QStringLiteral("https://github.com/jigerdev/hezarfen-cast/releases/")) ||
+            url == QStringLiteral("https://github.com/jigerdev/hezarfen-cast/releases")) {
+            QDesktopServices::openUrl(QUrl(url));
+        }
+        m_updateBanner->hide();
+    });
+    m_updateLaterBtn = new QPushButton(trEn("Daha Sonra", "Later"), m_updateBanner);
+    m_updateLaterBtn->setObjectName(QStringLiteral("selectorBtn"));
+    m_updateLaterBtn->setCursor(Qt::PointingHandCursor);
+    m_updateLaterBtn->setFixedHeight(24);
+    connect(m_updateLaterBtn, &QPushButton::clicked, this, [this]() {
+        m_updateBanner->hide();
+        QDBusMessage call = QDBusMessage::createMethodCall(
+            kService, kPath, kInterface, QStringLiteral("DismissUpdateReminder"));
+        QDBusConnection::sessionBus().asyncCall(call);
+    });
+    updLayout->addWidget(m_updateLabel, 1);
+    updLayout->addWidget(m_updateNowBtn);
+    updLayout->addWidget(m_updateLaterBtn);
+    m_updateBanner->hide();
+    rootLayout->addWidget(m_updateBanner);
+
     // 2. Clean Visual Dual-Display Mode & Target Card (Windows Win+P / macOS Display style)
     auto *configFrame = new QFrame(this);
     configFrame->setObjectName(QStringLiteral("cardFrame"));
@@ -1059,7 +1098,10 @@ void CastPopupApplet::updateTopStatusUi()
             trEn("Yayında: %1", "Casting: %1").arg(
                 m_activeDeviceName.isEmpty() ? trEn("Akıllı TV", "Smart TV") : m_activeDeviceName),
             Qt::ElideRight, 155));
-        m_statusSubLabel->setText(trEn("Bağlandı • %1", "Connected • %1").arg(m_streamUrl));
+        const QString subInfo = m_vdisplayInfo.isEmpty()
+                                    ? trEn("Bağlandı • %1", "Connected • %1").arg(m_streamUrl)
+                                    : QStringLiteral("%1 • %2").arg(m_vdisplayInfo, m_streamUrl);
+        m_statusSubLabel->setText(subInfo);
         m_stopButton->show();
     } else if (m_isScanning) {
         m_statusTitleLabel->setText(trEn("Cihazlar Taranıyor...", "Scanning Devices..."));
@@ -1210,6 +1252,23 @@ void CastPopupApplet::onDBusStateChanged(const QDBusMessage &msg)
     m_streamUrl = st.value(QStringLiteral("stream_url"), QStringLiteral("http://127.0.0.1:8989")).toString();
     m_encoderName = st.value(QStringLiteral("encoder"), QStringLiteral("WebRTC GPU H.264")).toString();
     m_lastError = st.value(QStringLiteral("error")).toString();
+    m_vdisplayInfo = st.value(QStringLiteral("virtual_display_info")).toString();
+
+    const bool updAvail = st.value(QStringLiteral("update_available"), false).toBool();
+    const QString updVer = st.value(QStringLiteral("update_version")).toString();
+    m_updateUrl = st.value(QStringLiteral("update_url")).toString();
+    const int snoozeMin = st.value(QStringLiteral("update_next_snooze_min"), 30).toInt();
+    if (m_updateBanner && m_updateLabel && m_updateLaterBtn) {
+        if (updAvail && !updVer.isEmpty()) {
+            m_updateLabel->setText(trEn("Yeni sürüm: v%1", "New update: v%1").arg(updVer));
+            m_updateLaterBtn->setText(snoozeMin >= 60
+                                          ? trEn("1 sa sonra", "Later (1h)")
+                                          : trEn("30 dk sonra", "Later (30m)"));
+            m_updateBanner->show();
+        } else {
+            m_updateBanner->hide();
+        }
+    }
 
     if (status == QStringLiteral("connecting") && !m_activeDeviceId.isEmpty()) {
         m_connectingDeviceId = m_activeDeviceId;

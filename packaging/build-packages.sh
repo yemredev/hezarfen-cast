@@ -3,9 +3,13 @@
 # Build Linux release packages (.tar.gz and .deb) into ./dist/
 set -euo pipefail
 
-RAW_VERSION="${1:-1.0.0}"
-VERSION="${RAW_VERSION#v}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DEFAULT_VERSION="1.1.0"
+if [[ -f "${ROOT_DIR}/VERSION" ]]; then
+  DEFAULT_VERSION="$(tr -d '[:space:]' < "${ROOT_DIR}/VERSION")"
+fi
+RAW_VERSION="${1:-${DEFAULT_VERSION}}"
+VERSION="${RAW_VERSION#v}"
 DIST_DIR="${ROOT_DIR}/dist"
 
 rm -rf "${DIST_DIR}"
@@ -19,6 +23,10 @@ mkdir -p "${STAGE_TAR}/${TAR_NAME}"
 cp -a \
   "${ROOT_DIR}/README.md" \
   "${ROOT_DIR}/LICENSE" \
+  "${ROOT_DIR}/VERSION" \
+  "${ROOT_DIR}/CHANGELOG.md" \
+  "${ROOT_DIR}/ROADMAP.md" \
+  "${ROOT_DIR}/SECURITY.md" \
   "${ROOT_DIR}/install.sh" \
   "${ROOT_DIR}/uninstall.sh" \
   "${ROOT_DIR}/assets" \
@@ -49,7 +57,8 @@ if command -v dpkg-deb >/dev/null 2>&1; then
     "${DEB_ROOT}/usr/share/doc/hezarfen-cast"
 
   cp -a "${ROOT_DIR}/daemon/"*.py "${ROOT_DIR}/daemon/web_receiver.html" "${APP_DIR}/daemon/"
-  cp -a "${ROOT_DIR}/ui/hezarfen_tray.py" "${APP_DIR}/ui/"
+  cp -a "${ROOT_DIR}/ui/"*.py "${APP_DIR}/ui/"
+  cp -a "${ROOT_DIR}/VERSION" "${APP_DIR}/VERSION"
   cp -a "${ROOT_DIR}/assets/"*.svg "${APP_DIR}/assets/"
   cp -a "${ROOT_DIR}/assets/icons/"*.svg "${APP_DIR}/assets/icons/"
   chmod 0755 "${APP_DIR}/daemon/hezarfen_daemon.py" "${APP_DIR}/ui/hezarfen_tray.py"
@@ -83,6 +92,7 @@ EOF
     "${ROOT_DIR}/systemd/hezarfen-tray.service.in" > "${DEB_ROOT}/usr/lib/systemd/user/hezarfen-tray.service"
 
   cp -a "${ROOT_DIR}/README.md" "${DEB_ROOT}/usr/share/doc/hezarfen-cast/README.md"
+  cp -a "${ROOT_DIR}/CHANGELOG.md" "${DEB_ROOT}/usr/share/doc/hezarfen-cast/CHANGELOG.md"
   cp -a "${ROOT_DIR}/LICENSE" "${DEB_ROOT}/usr/share/doc/hezarfen-cast/copyright"
 
   cat > "${DEB_ROOT}/DEBIAN/control" <<EOF

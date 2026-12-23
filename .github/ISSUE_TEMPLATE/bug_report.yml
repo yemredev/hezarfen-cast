@@ -1,0 +1,76 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Thanks for reporting! Security problems go to the
+        [private reporting form](https://github.com/jigerdev/hezarfen-cast/security/advisories/new) instead.
+  - type: input
+    id: version
+    attributes:
+      label: Hezarfen Cast version
+      description: "Output of `hezarfen-cast --version`"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it?
+      options:
+        - ".deb package"
+        - ".rpm package"
+        - "install.sh"
+        - "Container image"
+        - "Other"
+    validations:
+      required: true
+  - type: input
+    id: distro
+    attributes:
+      label: Distribution and desktop
+      placeholder: "Ubuntu 24.04, GNOME 46"
+    validations:
+      required: true
+  - type: dropdown
+    id: session
+    attributes:
+      label: Session type
+      description: "Output of `echo $XDG_SESSION_TYPE`"
+      options:
+        - x11
+        - wayland
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and encoder
+      description: 'Shown in the control window, e.g. "VA-API" or "x264 (CPU)"'
+  - type: input
+    id: receiver
+    attributes:
+      label: Receiver
+      description: TV brand, model and firmware, or browser and device
+      placeholder: "LG OLED55C1 (webOS 6) / Chrome on an Android phone"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: >
+        Output of `journalctl --user -u hezarfen-daemon -b --no-pager | tail -n 200`.
+        Logs can contain IP addresses and device names; remove anything you do not want to share.
+      render: text

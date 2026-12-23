@@ -1,0 +1,68 @@
+# Changelog
+
+All notable changes to Hezarfen Cast are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+The versioned public interface is: the `org.hezarfen.Cast1` D-Bus API, command-line
+flags, files under `~/.config/hezarfen-cast/`, the browser receiver URL scheme and
+the systemd unit names.
+
+## [Unreleased]
+
+## [1.1.0] - 2026-12-23
+
+### Added
+- **Hybrid Empty 2nd Screen (Extend Display):** Replaced the hidden-workspace approach with a two-tier virtual 2nd display (`daemon/hezarfen_virtual_display.py`). First tries activating a real XRandR virtual/disconnected output (`xrandr --listmonitors` verified, with stale-output cleanup on startup); if the GPU/KMS driver rejects disconnected outputs, falls back cleanly to a visible, keep-below 2nd screen canvas on the active workspace.
+- **Escalating Update Reminders:** Added `daemon/hezarfen_updater.py` checking GitHub `/releases/latest` with `ETag` caching and `org.freedesktop.Notifications` action buttons (`15m` initial reminder -> `30m` on first dismissal -> `1h` on subsequent dismissals; opt-out via tray menu or `HEZARFEN_DISABLE_UPDATE_CHECK=1`).
+- **Single Version Source & CLI Flag:** Added root `VERSION` file, `hezarfen-cast --version`, and `GetState.version`.
+- **Project Governance:** Added `CHANGELOG.md`, `ROADMAP.md`, `SECURITY.md`, GitHub Issue Forms, and Dependabot configuration for GitHub Actions.
+
+### Changed
+- Universal GTK3 tray now includes a **Mirror Screen / 2nd Screen (Extend)** mode switcher, in-window update banner, manual update check, and reminder toggle.
+- Deepin 25 Dock popup applet displays an inline update banner and active 2nd-screen backend status.
+- Release workflow builds RPM packages on `fedora:latest`, extracts release notes from `CHANGELOG.md`, publishes via draft -> upload -> publish (ready for immutable releases), and uses `actions/checkout@v6`.
+- Container image (`Dockerfile`) now includes `x11-xserver-utils` (`xrandr`) and `VERSION`.
+
+## [1.0.1] - 2026-12-16
+
+### Fixed
+- Hardware encoders (`vah264enc`, `nvh264enc`) are now tested with a one-frame pipeline before use; systems where they fail fall back cleanly to `x264enc`.
+- FFmpeg error output is drained in the background, so long casts no longer stall; stopped helper processes are cleaned up.
+- The browser receiver recovers from network congestion without corrupting video.
+- Chromecast works with both pychromecast 9.x and 14.x or later.
+- TV brand detection no longer mistakes other names for LG.
+- Deepin Dock plugin: error replies from the service are read correctly, labels are always shown as plain text, and checking the service no longer blocks the dock.
+- Added the missing `xrandr` (`x11-xserver-utils`) dependency.
+
+### Changed
+- The tray runs as a single instance and brings the existing window to the front.
+- The tray reconnects automatically after the service restarts and saves its settings safely (`0600`).
+- systemd services run with `NoNewPrivileges` and `LockPersonality`.
+- The README was rewritten for end users.
+
+### Security
+- Removed the last wildcard CORS header (MJPEG stream).
+
+## [1.0.0] - 2026-12-14
+
+### Added
+- `.deb`, `.rpm` and `.tar.gz` packages with SHA-256 checksums, a container image, and an automated release workflow.
+- Automated security regression tests.
+
+### Fixed
+- Stopping a cast now stops it for good; receivers no longer restart capture.
+
+### Security
+- Every cast uses a unique session token; while idle, all capture endpoints are locked.
+- `Host` and `Origin` headers are validated; wildcard CORS was removed.
+- Stream segments are stored in a private runtime directory and never follow symlinks.
+- Manually added devices and device descriptions are limited to the local network, and redirects are not followed.
+- System audio capture never falls back to the microphone.
+- Pairing keys are written atomically with `0600` permissions.
+- The installer builds the Deepin Dock plugin in a private temporary directory.
+
+[Unreleased]: https://github.com/jigerdev/hezarfen-cast/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/jigerdev/hezarfen-cast/compare/v1.0.1...v1.1.0
+[1.0.1]: https://github.com/jigerdev/hezarfen-cast/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/jigerdev/hezarfen-cast/releases/tag/v1.0.0

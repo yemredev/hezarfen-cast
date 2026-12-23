@@ -1,4 +1,4 @@
-%{!?_version: %define _version 1.0.0}
+%{!?_version: %define _version 1.1.0}
 
 Name:           hezarfen-cast
 Version:        %{_version}
@@ -18,6 +18,10 @@ Requires:       gstreamer1-plugins-good
 Requires:       gstreamer1-plugins-bad-free
 Requires:       gstreamer1-plugin-nice
 Requires:       pulseaudio-utils
+Recommends:     xrandr
+Recommends:     xwininfo
+Recommends:     xdotool
+Recommends:     wmctrl
 
 %description
 Hezarfen Cast mirrors your Linux desktop and system audio to Smart TVs
@@ -40,7 +44,8 @@ mkdir -p %{buildroot}%{_userunitdir}
 mkdir -p %{buildroot}/usr/share/doc/hezarfen-cast
 
 cp -a %{_sourcedir}/daemon/*.py %{_sourcedir}/daemon/web_receiver.html %{buildroot}/usr/lib/hezarfen-cast/daemon/
-cp -a %{_sourcedir}/ui/hezarfen_tray.py %{buildroot}/usr/lib/hezarfen-cast/ui/
+cp -a %{_sourcedir}/ui/*.py %{buildroot}/usr/lib/hezarfen-cast/ui/
+cp -a %{_sourcedir}/VERSION %{buildroot}/usr/lib/hezarfen-cast/VERSION
 cp -a %{_sourcedir}/assets/*.svg %{buildroot}/usr/lib/hezarfen-cast/assets/
 cp -a %{_sourcedir}/assets/icons/*.svg %{buildroot}/usr/lib/hezarfen-cast/assets/icons/
 chmod 0755 %{buildroot}/usr/lib/hezarfen-cast/daemon/hezarfen_daemon.py
@@ -75,6 +80,7 @@ sed "s|@INSTALL_DIR@|/usr/lib/hezarfen-cast|g; s|@UID@|%%U|g" \
   %{_sourcedir}/systemd/hezarfen-tray.service.in > %{buildroot}%{_userunitdir}/hezarfen-tray.service
 
 cp -a %{_sourcedir}/README.md %{buildroot}/usr/share/doc/hezarfen-cast/README.md
+cp -a %{_sourcedir}/CHANGELOG.md %{buildroot}/usr/share/doc/hezarfen-cast/CHANGELOG.md
 cp -a %{_sourcedir}/LICENSE %{buildroot}/usr/share/doc/hezarfen-cast/LICENSE
 
 %files

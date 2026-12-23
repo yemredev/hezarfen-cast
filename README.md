@@ -25,6 +25,10 @@
 </p>
 
 <p align="center">
+  <strong>What's new:</strong> <a href="CHANGELOG.md">Changelog</a> · <a href="https://github.com/jigerdev/hezarfen-cast/releases">All releases</a> · <a href="ROADMAP.md">Roadmap</a>
+</p>
+
+<p align="center">
   <em>Named after <strong>Hezarfen Ahmed Çelebi</strong>, the 17th-century Ottoman polymath famed for his flight across the Bosphorus — letting your Linux desktop soar wirelessly to any screen in the room.</em>
 </p>
 
@@ -141,7 +145,9 @@ docker pull ghcr.io/jigerdev/hezarfen-cast:latest
 - **My TV doesn't appear in the list:** Click **Scan**, make sure your PC and TV are on the same Wi-Fi/LAN (not a guest network), and check that Avahi (`avahi-daemon`) is running. You can also enter the TV's IP under **Advanced Options**.
 - **Video starts muted on my TV:** Some Smart TV browsers block unmuted autoplay until you press a remote button. Hezarfen Cast starts video right away and shows a **"Press OK / Click for Audio"** pill if needed.
 - **Stuttering on weak 2.4 GHz Wi-Fi:** Switch quality from `1080p 60 FPS` to **`1080p 30 FPS`** or **`720p 60 FPS`** directly in the control window.
-- **Does it work on Wayland?** Screen capture currently uses **X11** (`ximagesrc` / `x11grab`). If you are on a GNOME or KDE Wayland session, switch to an Xorg login session (PipeWire XDG ScreenCast Portal support is planned).
+- **Does it work on Wayland?** Screen capture currently uses **X11** (`ximagesrc` / `x11grab`). If you are on a GNOME or KDE Wayland session, switch to an Xorg login session (Wayland support through the XDG Desktop Portal is on the [roadmap](ROADMAP.md#next)).
+- **Empty 2nd Screen (Extend Display):** Switch to **2nd Screen (Extend)** in the tray or Deepin Dock. Hezarfen Cast first tries to activate a real XRandR virtual/disconnected output (verified live, with automatic cleanup when stopped); if your GPU driver blocks disconnected outputs, it falls back seamlessly to a visible 2nd-screen canvas on your current workspace (you can also enable the kernel `vkms` module for true edge-extend).
+- **Update Reminders:** Hezarfen Cast passively checks GitHub Releases (`ETag` cached) and reminds you every **15 minutes** when a new version is out, backing off to **30 minutes** on first dismissal and **1 hour** afterwards. Zero telemetry — you can disable reminders anytime from the tray menu or `HEZARFEN_DISABLE_UPDATE_CHECK=1`.
 - **Tray icon doesn't show on GNOME:** Enable the **AppIndicator and KStatusNotifierItem Support** GNOME extension, or pin **Hezarfen Cast** to your Dock / bind a shortcut to `hezarfen-cast --window`.
 
 ---
@@ -192,5 +198,7 @@ journalctl --user -u hezarfen-daemon.service -f
 ## Contributing & License
 
 Contributions, bug reports, and pull requests (especially Wayland `pipewiresrc` portal capture and additional Smart TV engines) are warmly welcome!
+
+Found a bug? [Open a bug report](https://github.com/jigerdev/hezarfen-cast/issues/new/choose). Security issue? See [SECURITY.md](SECURITY.md). To get notified about new versions, use **Watch → Custom → Releases** on GitHub.
 
 This project is free software licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE) for details.

@@ -102,7 +102,10 @@ install_files() {
   mkdir -p "${INSTALL_DIR}"/{daemon,ui,assets/icons,plugins} "${BIN_DIR}" "${ICON_DIR}" "${APP_DIR}" "${SYSTEMD_DIR}" "${DBUS_DIR}"
 
   cp -a "${REPO_DIR}/daemon/"*.py "${REPO_DIR}/daemon/web_receiver.html" "${INSTALL_DIR}/daemon/"
-  cp -a "${REPO_DIR}/ui/hezarfen_tray.py" "${INSTALL_DIR}/ui/"
+  cp -a "${REPO_DIR}/ui/"*.py "${INSTALL_DIR}/ui/"
+  if [[ -f "${REPO_DIR}/VERSION" ]]; then
+    cp -a "${REPO_DIR}/VERSION" "${INSTALL_DIR}/VERSION"
+  fi
   cp -a "${REPO_DIR}/assets/"*.svg "${INSTALL_DIR}/assets/"
   cp -a "${REPO_DIR}/assets/icons/"*.svg "${INSTALL_DIR}/assets/icons/"
   chmod +x "${INSTALL_DIR}/daemon/hezarfen_daemon.py" "${INSTALL_DIR}/ui/hezarfen_tray.py"

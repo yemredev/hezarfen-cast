@@ -17,12 +17,14 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Syntax and unit tests
+        env:
+          HEZARFEN_DISABLE_UPDATE_CHECK: "1"
         run: |
           bash -n install.sh uninstall.sh packaging/build-packages.sh
-          python3 -m py_compile daemon/hezarfen_daemon.py daemon/hezarfen_webrtc.py ui/hezarfen_tray.py
+          python3 -m py_compile daemon/*.py ui/*.py
           python3 -m unittest discover -s tests -v
 
   release:
@@ -32,7 +34,14 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+
+      - name: Check version consistency and extract notes
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          test "$(tr -d '[:space:]' < VERSION)" = "$VERSION" || { echo "VERSION file does not match $VERSION"; exit 1; }
+          awk -v h="## [$VERSION]" 'index($0,h)==1{f=1;next} f&&(/^## \[/||/^\[.*\]: /){exit} f' CHANGELOG.md > notes.md
+          test -s notes.md || { echo "CHANGELOG.md has no section for $VERSION"; exit 1; }
 
       - name: Build .deb and .tar.gz packages
         run: |
@@ -46,7 +55,7 @@ jobs:
           docker run --rm \
             -v "$PWD:/src:ro" \
             -v "$PWD/dist:/out" \
-            fedora:41 bash -euxc "
+            fedora:latest bash -euxc "
               dnf install -y -q rpm-build systemd-rpm-macros
               mkdir -p /root/rpmbuild/RPMS/noarch
               rpmbuild -bb /src/packaging/hezarfen-cast.spec \
@@ -66,13 +75,16 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber
-          else
-            gh release create "$TAG" dist/* \
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --verify-tag \
               --title "Hezarfen Cast ${TAG}" \
+              --notes-file notes.md \
               --generate-notes
           fi
+          test "$(gh release view "$TAG" --json isDraft -q .isDraft)" = "true" \
+            || { echo "$TAG is already published; ship a new patch version instead"; exit 1; }
+          gh release upload "$TAG" dist/* --clobber
+          gh release edit "$TAG" --draft=false
 
   container:
     needs: verify
@@ -82,7 +94,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3

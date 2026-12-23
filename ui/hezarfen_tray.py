@@ -53,6 +53,26 @@ ASSETS_DIR = os.path.join(ROOT_DIR, "assets")
 ICONS_DIR = os.path.join(ASSETS_DIR, "icons")
 DAEMON_SCRIPT = os.path.join(ROOT_DIR, "daemon", "hezarfen_daemon.py")
 SETTINGS_FILE = os.path.expanduser("~/.config/hezarfen-cast/settings.json")
+RELEASES_URL = "https://github.com/jigerdev/hezarfen-cast/releases"
+
+
+def get_app_version():
+    for candidate in (
+        os.path.join(ROOT_DIR, "VERSION"),
+        "/usr/lib/hezarfen-cast/VERSION",
+    ):
+        try:
+            if os.path.exists(candidate):
+                with open(candidate, "r", encoding="utf-8") as f:
+                    v = f.read().strip().lstrip("v")
+                    if v:
+                        return v
+        except Exception:
+            pass
+    return "1.1.0"
+
+
+APP_VERSION = get_app_version()
 
 ICON_STYLES = [
     ("hezarfen", "Hezarfen Badge (Default)"),
@@ -159,6 +179,27 @@ button.subtle-btn:hover {
     background-color: #0081ff;
     color: #ffffff;
 }
+.update-card {
+    background-color: rgba(0, 129, 255, 0.16);
+    border: 1px solid rgba(0, 129, 255, 0.45);
+    border-radius: 10px;
+    padding: 8px 10px;
+}
+button.mode-btn {
+    background-image: none;
+    background-color: rgba(255, 255, 255, 0.06);
+    color: rgba(243, 245, 248, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-weight: 600;
+}
+button.mode-active {
+    background-image: none;
+    background-color: rgba(0, 129, 255, 0.25);
+    color: #ffffff;
+    border: 1px solid #0081ff;
+}
 entry, combobox button.combo {
     background-image: none;
     background-color: rgba(255, 255, 255, 0.08);
@@ -232,6 +273,8 @@ class HezarfenTrayApp:
         self.state = {}
         self.devices = []
         self.monitors = []
+        self._extend_mode = False
+        self._update_url = ""
         self._updating_ui = False
         self.stream_url = "http://127.0.0.1:8989"
         self.settings = _load_settings()
@@ -340,6 +383,20 @@ class HezarfenTrayApp:
         self.tray_menu.append(mi_icons)
 
         self.tray_menu.append(Gtk.SeparatorMenuItem())
+        mi_chk_upd = Gtk.MenuItem(label="Check for Updates...")
+        mi_chk_upd.connect("activate", lambda *_: self._check_updates_manual())
+        self.tray_menu.append(mi_chk_upd)
+
+        self.mi_upd_rem = Gtk.CheckMenuItem(label="Update Reminders (15m / 30m / 1h)")
+        self.mi_upd_rem.set_active(True)
+        self.mi_upd_rem.connect("toggled", self._on_toggle_update_reminders)
+        self.tray_menu.append(self.mi_upd_rem)
+
+        mi_ver = Gtk.MenuItem(label=f"Version v{APP_VERSION} • Releases")
+        mi_ver.connect("activate", lambda *_: webbrowser.open(RELEASES_URL))
+        self.tray_menu.append(mi_ver)
+
+        self.tray_menu.append(Gtk.SeparatorMenuItem())
         mi_quit = Gtk.MenuItem(label="Quit Tray")
         mi_quit.connect("activate", lambda *_: Gtk.main_quit())
         self.tray_menu.append(mi_quit)
@@ -384,6 +441,24 @@ class HezarfenTrayApp:
         root.set_border_width(14)
         self.win.add(root)
 
+        # 0. Escalating Update Banner (hidden until an update is available)
+        self.update_banner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.update_banner.get_style_context().add_class("update-card")
+        self.update_banner.set_no_show_all(True)
+        self.lbl_update = Gtk.Label(label="", xalign=0)
+        self.lbl_update.get_style_context().add_class("section-lbl")
+        self.lbl_update.set_ellipsize(3)
+        self.btn_update_now = Gtk.Button(label="Update")
+        self.btn_update_now.get_style_context().add_class("primary-btn")
+        self.btn_update_now.connect("clicked", self._on_update_now_clicked)
+        self.btn_update_later = Gtk.Button(label="Later (30m)")
+        self.btn_update_later.get_style_context().add_class("subtle-btn")
+        self.btn_update_later.connect("clicked", self._on_update_later_clicked)
+        self.update_banner.pack_start(self.lbl_update, True, True, 0)
+        self.update_banner.pack_end(self.btn_update_later, False, False, 0)
+        self.update_banner.pack_end(self.btn_update_now, False, False, 0)
+        root.pack_start(self.update_banner, False, False, 0)
+
         # 1. Status Card
         status_card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         status_card.get_style_context().add_class("card")
@@ -415,12 +490,24 @@ class HezarfenTrayApp:
         cfg_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         cfg_card.get_style_context().add_class("card")
 
+        row_mode = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.btn_mode_mirror = Gtk.Button(label="Mirror Screen")
+        self.btn_mode_mirror.get_style_context().add_class("mode-btn")
+        self.btn_mode_mirror.get_style_context().add_class("mode-active")
+        self.btn_mode_mirror.connect("clicked", lambda *_: self._set_display_mode(False))
+        self.btn_mode_extend = Gtk.Button(label="2nd Screen (Extend)")
+        self.btn_mode_extend.get_style_context().add_class("mode-btn")
+        self.btn_mode_extend.connect("clicked", lambda *_: self._set_display_mode(True))
+        row_mode.pack_start(self.btn_mode_mirror, True, True, 0)
+        row_mode.pack_start(self.btn_mode_extend, True, True, 0)
+        cfg_card.pack_start(row_mode, False, False, 0)
+
         row_mon = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        lbl_mon = Gtk.Label(label="Display:", xalign=0)
-        lbl_mon.set_size_request(58, -1)
+        self.lbl_mon = Gtk.Label(label="Display:", xalign=0)
+        self.lbl_mon.set_size_request(58, -1)
         self.cmb_monitor = Gtk.ComboBoxText()
         self.cmb_monitor.connect("changed", self._on_config_changed)
-        row_mon.pack_start(lbl_mon, False, False, 0)
+        row_mon.pack_start(self.lbl_mon, False, False, 0)
         row_mon.pack_start(self.cmb_monitor, True, True, 0)
         cfg_card.pack_start(row_mon, False, False, 0)
 
@@ -575,15 +662,17 @@ class HezarfenTrayApp:
         self.lbl_url.set_text(self.stream_url)
 
         is_active = status in ("casting", "connecting")
+        vinfo = str(st.get("virtual_display_info", "") or "")
         if status == "casting":
             self.lbl_status.set_text(f"Casting: {active_name or 'Smart TV'}")
-            self.lbl_encoder.set_text(f"Connected • {self.stream_url}")
+            sub_txt = f"{vinfo} • {self.stream_url}" if vinfo else f"Connected • {self.stream_url}"
+            self.lbl_encoder.set_text(sub_txt)
             self.btn_stop.set_label("Stop")
             self.btn_stop.show()
             self.mi_stop.show()
         elif status == "connecting":
             self.lbl_status.set_text(f"Connecting: {active_name or 'Smart TV'}")
-            self.lbl_encoder.set_text(err or "Waiting for TV approval...")
+            self.lbl_encoder.set_text(err or vinfo or "Waiting for TV approval...")
             self.btn_stop.set_label("Cancel")
             self.btn_stop.show()
             self.mi_stop.show()
@@ -594,9 +683,20 @@ class HezarfenTrayApp:
             self.mi_stop.hide()
         else:
             self.lbl_status.set_text("Hezarfen Cast Ready")
-            self.lbl_encoder.set_text(err if err else encoder)
+            self.lbl_encoder.set_text(err if err else f"{encoder} • v{APP_VERSION}")
             self.btn_stop.hide()
             self.mi_stop.hide()
+
+        upd_avail = bool(st.get("update_available", False))
+        upd_ver = str(st.get("update_version", "") or "")
+        self._update_url = str(st.get("update_url", "") or RELEASES_URL)
+        snooze_min = int(st.get("update_next_snooze_min", 30) or 30)
+        if upd_avail and upd_ver:
+            self.lbl_update.set_text(f"New update: v{upd_ver}")
+            self.btn_update_later.set_label("Later (1h)" if snooze_min >= 60 else "Later (30m)")
+            self.update_banner.show_all()
+        else:
+            self.update_banner.hide()
 
         icon_path = _resolve_tray_icon(self.icon_style, active=is_active)
         if self.indicator is not None:
@@ -607,6 +707,7 @@ class HezarfenTrayApp:
 
         self._updating_ui = True
         try:
+            self.mi_upd_rem.set_active(bool(st.get("update_reminders_enabled", True)))
             q = str(st.get("quality", "1080p60"))
             self.cmb_quality.set_active_id(q)
             eng = str(st.get("preferred_engine", "auto"))
@@ -614,26 +715,61 @@ class HezarfenTrayApp:
             self.chk_audio.set_active(bool(st.get("audio_enabled", True)))
             sel_mon = str(st.get("selected_monitor", ""))
             if sel_mon:
+                want_ext = sel_mon.startswith("extend") or sel_mon.startswith("win-")
+                if want_ext != self._extend_mode:
+                    self._extend_mode = want_ext
+                    self._refresh_mode_buttons()
+                    self._populate_monitors_combo(sel_mon)
                 self.cmb_monitor.set_active_id(sel_mon)
         finally:
             self._updating_ui = False
         return False
 
+    def _refresh_mode_buttons(self):
+        sc_m = self.btn_mode_mirror.get_style_context()
+        sc_e = self.btn_mode_extend.get_style_context()
+        if self._extend_mode:
+            sc_m.remove_class("mode-active")
+            sc_e.add_class("mode-active")
+            self.lbl_mon.set_text("2nd Scrn:")
+        else:
+            sc_e.remove_class("mode-active")
+            sc_m.add_class("mode-active")
+            self.lbl_mon.set_text("Display:")
+
+    def _set_display_mode(self, extend_mode):
+        self._extend_mode = bool(extend_mode)
+        self._refresh_mode_buttons()
+        self._updating_ui = True
+        try:
+            self._populate_monitors_combo("")
+        finally:
+            self._updating_ui = False
+        self._on_config_changed()
+
+    def _populate_monitors_combo(self, preferred_id=""):
+        sel_id = preferred_id or str(self.state.get("selected_monitor", "")) or self.cmb_monitor.get_active_id() or ""
+        self.cmb_monitor.remove_all()
+        for m in self.monitors:
+            mid = str(m.get("id", ""))
+            lbl = str(m.get("label", mid))
+            is_ext = mid.startswith("extend") or mid.startswith("win-")
+            if mid and (is_ext == self._extend_mode):
+                self.cmb_monitor.append(mid, lbl)
+        if sel_id:
+            self.cmb_monitor.set_active_id(sel_id)
+        if self.cmb_monitor.get_active() < 0:
+            self.cmb_monitor.set_active(0)
+
     def _apply_monitors(self, mons):
         self.monitors = mons
         self._updating_ui = True
         try:
-            sel_id = str(self.state.get("selected_monitor", "")) or self.cmb_monitor.get_active_id()
-            self.cmb_monitor.remove_all()
-            for m in mons:
-                mid = str(m.get("id", ""))
-                lbl = str(m.get("label", mid))
-                if mid:
-                    self.cmb_monitor.append(mid, lbl)
+            sel_id = str(self.state.get("selected_monitor", "")) or self.cmb_monitor.get_active_id() or ""
             if sel_id:
-                self.cmb_monitor.set_active_id(sel_id)
-            if self.cmb_monitor.get_active() < 0 and mons:
-                self.cmb_monitor.set_active(0)
+                self._extend_mode = sel_id.startswith("extend") or sel_id.startswith("win-")
+            self._refresh_mode_buttons()
+            self._populate_monitors_combo(sel_id)
         finally:
             self._updating_ui = False
         return False
@@ -776,6 +912,41 @@ class HezarfenTrayApp:
         if sid:
             self._set_icon_style(sid)
 
+    def _on_update_now_clicked(self, *_args):
+        url = self._update_url or RELEASES_URL
+        if url.startswith("https://github.com/jigerdev/hezarfen-cast/releases/"):
+            webbrowser.open(url)
+        self.update_banner.hide()
+
+    def _on_update_later_clicked(self, *_args):
+        self.update_banner.hide()
+        if self.iface:
+            try:
+                self.iface.DismissUpdateReminder()
+            except Exception:
+                pass
+
+    def _check_updates_manual(self):
+        if not self.iface:
+            return
+        try:
+            has_upd, ver, url = self.iface.CheckForUpdates()
+            if has_upd and ver:
+                self._update_url = str(url) or RELEASES_URL
+                self.lbl_update.set_text(f"New update: v{ver}")
+                self.update_banner.show_all()
+                self.show_control_window()
+        except Exception:
+            pass
+
+    def _on_toggle_update_reminders(self, item):
+        if self._updating_ui or not self.iface:
+            return
+        try:
+            self.iface.SetUpdateRemindersEnabled(bool(item.get_active()))
+        except Exception:
+            pass
+
     def _on_copy_url(self, btn):
         cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
         cb.set_text(self.stream_url, -1)
@@ -796,6 +967,7 @@ class _TraySingleInstance(dbus.service.Object):
 
 def main():
     parser = argparse.ArgumentParser(description="Hezarfen Cast - Universal Linux Screen Mirroring")
+    parser.add_argument("--version", action="version", version=f"Hezarfen Cast {APP_VERSION}")
     parser.add_argument("--window", action="store_true", help="Open the control window immediately")
     parser.add_argument(
         "--icon-style",

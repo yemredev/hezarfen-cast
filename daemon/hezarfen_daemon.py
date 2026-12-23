@@ -79,6 +79,26 @@ VAAPI_DEVICE = "/dev/dri/renderD128"
 DAEMON_DIR = os.path.dirname(os.path.abspath(__file__))
 if DAEMON_DIR not in sys.path:
     sys.path.insert(0, DAEMON_DIR)
+
+
+def get_app_version():
+    for candidate in (
+        os.path.join(os.path.dirname(DAEMON_DIR), "VERSION"),
+        "/usr/lib/hezarfen-cast/VERSION",
+    ):
+        try:
+            if os.path.exists(candidate):
+                with open(candidate, "r", encoding="utf-8") as f:
+                    v = f.read().strip().lstrip("v")
+                    if v:
+                        return v
+        except Exception:
+            pass
+    return "1.1.0"
+
+
+APP_VERSION = get_app_version()
+
 try:
     from hezarfen_webrtc import WebRTCManager, GST_WEBRTC_AVAILABLE, detect_gpu_label
 except Exception as _webrtc_imp_err:
@@ -87,6 +107,20 @@ except Exception as _webrtc_imp_err:
     GST_WEBRTC_AVAILABLE = False
     def detect_gpu_label():
         return "VA-API GPU H.264" if os.path.exists(VAAPI_DEVICE) else "x264 (CPU)"
+
+try:
+    from hezarfen_virtual_display import VirtualDisplayManager
+except Exception as _vdisp_err:
+    print(f"[hezarfen-cast] VirtualDisplay module load warning: {_vdisp_err}", file=sys.stderr, flush=True)
+    VirtualDisplayManager = None
+
+try:
+    from hezarfen_updater import UpdateReminderManager, is_safe_release_url
+except Exception as _upd_err:
+    print(f"[hezarfen-cast] Updater module load warning: {_upd_err}", file=sys.stderr, flush=True)
+    UpdateReminderManager = None
+    def is_safe_release_url(_u):
+        return False
 
 WEB_RECEIVER_HTML = os.path.join(DAEMON_DIR, "web_receiver.html")
 CONFIG_DIR = os.path.expanduser("~/.config/hezarfen-cast")
@@ -602,7 +636,7 @@ def parse_open_windows():
     return windows
 
 
-def parse_monitors():
+def parse_monitors(ignore_output=""):
     """Parse active monitors from xrandr --listmonitors, plus Extend / Second Screen options."""
     env = os.environ.copy()
     env.setdefault("DISPLAY", ":0")
@@ -630,6 +664,8 @@ def parse_monitors():
             )
             if m:
                 idx, flags, w, h, x, y, name = m.groups()
+                if ignore_output and name == ignore_output:
+                    continue
                 is_primary = "*" in flags
                 w_i, h_i, x_i, y_i = int(w), int(h), int(x), int(y)
                 w_even = w_i - (w_i % 2)
@@ -693,7 +729,7 @@ def parse_monitors():
     monitors.append({
         "id": "extend-ws2",
         "window_id": "",
-        "label": _en_only("Bağımsız 2. Masaüstü (1920×1080)", "Independent 2nd Desktop (1920×1080)"),
+        "label": _en_only("Boş 2. Ekran • Genişlet (1920×1080)", "Empty 2nd Screen • Extend (1920×1080)"),
         "width": 1920,
         "height": 1080,
         "x": prim_x,
@@ -1881,6 +1917,9 @@ class HezarfenCastDaemon(dbus.service.Object):
         self.active_miracast_sink_path = ""
         self.extend_screen_proc = None
         self.extend_screen_wid = ""
+        self.vdisplay = VirtualDisplayManager() if VirtualDisplayManager is not None else None
+        self.updater = UpdateReminderManager(APP_VERSION) if UpdateReminderManager is not None else None
+        self._last_notif_id = 0
         self.scanning = False
         self.ignored_computer_ips = set()
         self.last_stop_ts = 0.0
@@ -1895,6 +1934,8 @@ class HezarfenCastDaemon(dbus.service.Object):
             if WebRTCManager is not None
             else None
         )
+        if self.vdisplay is not None:
+            self.vdisplay.cleanup_stale()
         self.stop_extend_screen_window()
 
         self.devices = {}
@@ -1906,12 +1947,15 @@ class HezarfenCastDaemon(dbus.service.Object):
         self.http_thread.start()
 
         _log(
-            f"started (LAN={self.lan_ip}, WebRTC={'ON/' + self.webrtc.encoder_name if (self.webrtc and self.webrtc.available) else 'OFF'})"
+            f"started v{APP_VERSION} (LAN={self.lan_ip}, WebRTC={'ON/' + self.webrtc.encoder_name if (self.webrtc and self.webrtc.available) else 'OFF'})"
         )
+        self._setup_notification_actions()
         threading.Thread(target=self._run_full_scan, daemon=True).start()
         # Second scan shortly after login in case Wi-Fi / Avahi settled late, then periodic idle refresh
         GLib.timeout_add_seconds(5, self._delayed_initial_scan)
         GLib.timeout_add_seconds(45, self._periodic_idle_scan)
+        GLib.timeout_add_seconds(20, self._initial_update_check)
+        GLib.timeout_add_seconds(60, self._periodic_update_tick)
 
     def _delayed_initial_scan(self):
         threading.Thread(target=self._run_full_scan, daemon=True).start()
@@ -2270,31 +2314,10 @@ class HezarfenCastDaemon(dbus.service.Object):
             threading.Thread(target=hls_watchdog, args=(proc,), daemon=True).start()
 
     def stop_extend_screen_window(self):
-        proc = self.extend_screen_proc
+        if self.vdisplay is not None:
+            self.vdisplay.deactivate()
         self.extend_screen_proc = None
         self.extend_screen_wid = ""
-        if proc is not None and proc.poll() is None:
-            try:
-                proc.terminate()
-                proc.wait(timeout=0.4)
-            except Exception:
-                try:
-                    proc.kill()
-                    proc.wait(timeout=0.5)
-                except Exception:
-                    pass
-        try:
-            env = os.environ.copy()
-            env.setdefault("DISPLAY", ":0")
-            subprocess.run(
-                ["wmctrl", "-c", "HezarfenExtendedScreen"],
-                env=env,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=0.5,
-            )
-        except Exception:
-            pass
 
     def ensure_audio_keepalive(self):
         """Keep PipeWire default sink RUNNING with silent stream so .monitor never suspends/stalls muxing."""
@@ -2438,96 +2461,23 @@ class HezarfenCastDaemon(dbus.service.Object):
             GLib.timeout_add(5500, _maybe_idle)
 
     def resolve_extend_workspace_window(self):
-        """Return window_id for Extend mode (top window on Workspace 2, or virtual 2nd screen with user's actual wallpaper)."""
-        wins = parse_open_windows()
-        for w in wins:
-            if w.get("desktop") == 1:
-                return w["window_id"]
-
-        with self.lock:
-            if self.status not in ("connecting", "casting"):
-                return ""
-
-        env = os.environ.copy()
-        env.setdefault("DISPLAY", ":0")
-        env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
-
-        if self.extend_screen_proc is not None and self.extend_screen_proc.poll() is None and self.extend_screen_wid:
-            return self.extend_screen_wid
-
-        wallpaper_path = get_user_wallpaper_path()
-        helper_code = f"""
-import gi, os, dbus
-gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, Gdk, GdkPixbuf
-
-wp = {repr(wallpaper_path)}
-win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
-win.set_title("HezarfenExtendedScreen")
-win.set_default_size(1920, 1080)
-win.set_decorated(False)
-win.set_keep_below(True)
-win.set_skip_taskbar_hint(True)
-win.set_skip_pager_hint(True)
-
-def on_destroy(*_args):
-    try:
-        bus = dbus.SessionBus()
-        obj = bus.get_object("org.hezarfen.Cast1", "/org/hezarfen/Cast1")
-        dbus.Interface(obj, "org.hezarfen.Cast1").StopCast()
-    except Exception:
-        pass
-    Gtk.main_quit()
-
-win.connect("destroy", on_destroy)
-
-if wp and os.path.exists(wp):
-    try:
-        pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(wp, 1920, 1080, False)
-        img = Gtk.Image.new_from_pixbuf(pix)
-        win.add(img)
-    except Exception:
-        pass
-
-win.show_all()
-Gtk.main()
-"""
-        try:
-            self.extend_screen_proc = subprocess.Popen(
-                ["python3", "-c", helper_code],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                env=env,
-            )
-            for _ in range(15):
-                time.sleep(0.12)
-                try:
-                    out = subprocess.check_output(
-                        ["xdotool", "search", "--name", "HezarfenExtendedScreen"],
-                        text=True,
-                        timeout=1.0,
-                        env=env,
-                        stderr=subprocess.DEVNULL,
-                    ).strip()
-                    if out:
-                        wid = out.splitlines()[-1].strip()
-                        subprocess.run(
-                            ["wmctrl", "-i", "-r", wid, "-t", "1"],
-                            env=env,
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                        )
-                        self.extend_screen_wid = wid
-                        return wid
-                except Exception:
-                    pass
-        except Exception:
-            pass
-        return ""
+        """Activate hybrid virtual 2nd screen (XRandR virtual monitor first, visible canvas fallback)."""
+        if self.vdisplay is None:
+            return {}
+        tw = 1280 if "720" in str(self.quality) else 1920
+        th = 720 if tw == 1280 else 1080
+        fps = 30 if "30" in str(self.quality) else 60
+        return self.vdisplay.activate(
+            width=tw,
+            height=th,
+            fps=fps,
+            wallpaper_path=get_user_wallpaper_path(),
+        )
 
     def get_selected_monitor_geometry(self):
+        ignore_out = self.vdisplay.get_active_output_name() if self.vdisplay is not None else ""
         with self.lock:
-            self.monitors = parse_monitors()
+            self.monitors = parse_monitors(ignore_output=ignore_out)
             sel = self.selected_monitor
             chosen = None
             for m in self.monitors:
@@ -2536,13 +2486,127 @@ Gtk.main()
                     break
             if not chosen:
                 chosen = dict(self.monitors[0])
-        if chosen.get("id") == "extend-ws2":
-            wid = self.resolve_extend_workspace_window()
-            if wid:
-                chosen["window_id"] = wid
+            active = self.status in ("connecting", "casting")
+        if chosen.get("id") == "extend-ws2" and active:
+            vres = self.resolve_extend_workspace_window()
+            if vres:
+                chosen["width"] = int(vres.get("width", chosen["width"]))
+                chosen["height"] = int(vres.get("height", chosen["height"]))
+                chosen["x"] = int(vres.get("x", chosen["x"]))
+                chosen["y"] = int(vres.get("y", chosen["y"]))
+                chosen["window_id"] = str(vres.get("window_id", "") or "")
         return chosen
 
+    def _setup_notification_actions(self):
+        try:
+            self.bus_name.get_bus().add_signal_receiver(
+                self._on_notification_action,
+                signal_name="ActionInvoked",
+                dbus_interface="org.freedesktop.Notifications",
+                path="/org/freedesktop/Notifications",
+            )
+        except Exception:
+            pass
+
+    def _on_notification_action(self, notif_id, action_key):
+        try:
+            if int(notif_id) != int(self._last_notif_id):
+                return
+        except Exception:
+            return
+        if self.updater is None:
+            return
+        act = str(action_key)
+        if act == "update":
+            url = self.updater.get_state_fields().get("update_url", "")
+            if is_safe_release_url(url):
+                try:
+                    subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                except Exception:
+                    pass
+            self.updater.mark_update_opened()
+            self._schedule_emit_state()
+        elif act == "dismiss":
+            self.updater.dismiss()
+            self._schedule_emit_state()
+
+    def _send_update_notification(self, fields):
+        if not fields.get("update_available"):
+            return
+        ver = fields.get("update_version", "")
+        snooze_min = int(fields.get("update_next_snooze_min", 30))
+        snooze_lbl = (
+            _en_only("Daha Sonra (1 saat)", "Later (1 hour)")
+            if snooze_min >= 60
+            else _en_only("Daha Sonra (30 dk)", "Later (30 min)")
+        )
+        title = _en_only(
+            f"Hezarfen Cast Güncellemesi (v{ver})",
+            f"Hezarfen Cast Update Available (v{ver})",
+        )
+        body = _en_only(
+            f"Yeni sürüm v{ver} yayınlandı (mevcut: v{APP_VERSION}).",
+            f"Version v{ver} is ready to download (current: v{APP_VERSION}).",
+        )
+        actions = dbus.Array([
+            "update", _en_only("Şimdi Güncelle", "Update Now"),
+            "dismiss", snooze_lbl,
+        ], signature="s")
+        try:
+            bus = self.bus_name.get_bus()
+            nobj = bus.get_object("org.freedesktop.Notifications", "/org/freedesktop/Notifications")
+            niface = dbus.Interface(nobj, "org.freedesktop.Notifications")
+            nid = niface.Notify(
+                "Hezarfen Cast",
+                dbus.UInt32(self._last_notif_id),
+                "hezarfen-cast",
+                title,
+                body,
+                actions,
+                dbus.Dictionary({"urgency": dbus.Byte(1)}, signature="sv"),
+                dbus.Int32(12000),
+            )
+            self._last_notif_id = int(nid)
+        except Exception:
+            pass
+
+    def _run_update_check_async(self, force=False):
+        if self.updater is None:
+            return
+        def _worker():
+            fields = self.updater.check_now(force=force)
+            if self.updater.is_reminder_due():
+                self.updater.mark_notified()
+                GLib.idle_add(self._send_update_notification, fields)
+            self._schedule_emit_state()
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _initial_update_check(self):
+        self._run_update_check_async(force=False)
+        return False
+
+    def _periodic_update_tick(self):
+        if self.updater is None:
+            return True
+        if self.updater.should_check():
+            self._run_update_check_async(force=False)
+        elif self.updater.is_reminder_due():
+            fields = self.updater.get_state_fields()
+            self.updater.mark_notified()
+            self._send_update_notification(fields)
+            self._schedule_emit_state()
+        return True
+
     def get_state_dict(self):
+        v_status = self.vdisplay.get_status() if self.vdisplay is not None else {"backend": "", "output": "", "info": ""}
+        upd = self.updater.get_state_fields() if self.updater is not None else {
+            "update_available": False,
+            "update_version": "",
+            "update_url": "",
+            "update_reject_count": 0,
+            "update_next_snooze_min": 30,
+            "update_reminders_enabled": True,
+        }
         with self.lock:
             self.lan_ip = get_lan_ip()
             mon_label = self.selected_monitor
@@ -2550,7 +2614,8 @@ Gtk.main()
                 if m["id"] == self.selected_monitor:
                     mon_label = m["label"]
                     break
-            return {
+            st = {
+                "version": APP_VERSION,
                 "status": self.status,
                 "active_device_id": self.active_device_id,
                 "active_device_name": self.active_device_name,
@@ -2561,6 +2626,8 @@ Gtk.main()
                 "audio_enabled": bool(self.audio_enabled),
                 "quality": self.quality,
                 "encoder": self._gpu_label,
+                "virtual_display_backend": v_status.get("backend", ""),
+                "virtual_display_info": v_status.get("info", ""),
                 "stream_url": (
                     f"http://{self.lan_ip}:{STREAM_PORT}/?k={self.session_token}"
                     if (self.status in ("connecting", "casting") and self.session_token)
@@ -2573,6 +2640,8 @@ Gtk.main()
                 "config_epoch": int(self.config_epoch),
                 "error": self.last_error,
             }
+            st.update(upd)
+            return st
 
     def _to_dbus_dict(self, d):
         out = dbus.Dictionary({}, signature="sv")
@@ -3440,7 +3509,7 @@ Gtk.main()
                 "pairingType": "PROMPT",
                 "manifest": {
                     "manifestVersion": 1,
-                    "appVersion": "1.0.0",
+                    "appVersion": APP_VERSION,
                     "permissions": [
                         "LAUNCH",
                         "LAUNCH_WEBAPP",
@@ -4057,7 +4126,7 @@ Gtk.main()
                         "pairingType": "PROMPT",
                         "manifest": {
                             "manifestVersion": 1,
-                            "appVersion": "1.0.0",
+                            "appVersion": APP_VERSION,
                             "permissions": ["LAUNCH", "LAUNCH_WEBAPP"],
                         },
                     }
@@ -4184,8 +4253,9 @@ Gtk.main()
 
     @dbus.service.method(DBUS_INTERFACE, in_signature="", out_signature="aa{sv}")
     def GetMonitors(self):
+        ignore_out = self.vdisplay.get_active_output_name() if self.vdisplay is not None else ""
         with self.lock:
-            self.monitors = parse_monitors()
+            self.monitors = parse_monitors(ignore_output=ignore_out)
             mons = list(self.monitors)
         return dbus.Array([self._to_dbus_dict(m) for m in mons], signature="a{sv}")
 
@@ -4229,6 +4299,8 @@ Gtk.main()
             else:
                 my_gen = 0
         self.stop_all_stream_processes()
+        if self.status in ("connecting", "casting") and self.selected_monitor == "extend-ws2":
+            self.get_selected_monitor_geometry()
         if self.status in ("connecting", "casting") and self.audio_enabled and self.active_protocol in ("chromecast", "dlna", "airplay"):
             self.ensure_audio_keepalive()
         if cast_ref is not None:
@@ -4289,6 +4361,8 @@ Gtk.main()
             for d in self.devices.values():
                 d["state"] = "connecting" if d["id"] == device_id else "available"
 
+        if self.selected_monitor == "extend-ws2":
+            self.get_selected_monitor_geometry()
         if self.audio_enabled and chosen_engine in ("dlna", "airplay"):
             self.ensure_audio_keepalive()
         self._schedule_emit_devices()
@@ -4371,7 +4445,7 @@ Gtk.main()
                                 "forcePairing": False,
                                 "pairingType": "PROMPT",
                                 "client-key": ckey,
-                                "manifest": {"manifestVersion": 1, "appVersion": "1.0.0", "permissions": ["LAUNCH"]},
+                                "manifest": {"manifestVersion": 1, "appVersion": APP_VERSION, "permissions": ["LAUNCH"]},
                             },
                         })
                         cws.recv_json()
@@ -4411,6 +4485,34 @@ Gtk.main()
 
         if emit:
             self._schedule_emit_devices()
+
+    @dbus.service.method(DBUS_INTERFACE, in_signature="", out_signature="(bss)")
+    def CheckForUpdates(self):
+        if self.updater is None:
+            return (dbus.Boolean(False), dbus.String(""), dbus.String(""))
+        fields = self.updater.check_now(force=True)
+        self._schedule_emit_state()
+        return (
+            dbus.Boolean(bool(fields.get("update_available"))),
+            dbus.String(str(fields.get("update_version", ""))),
+            dbus.String(str(fields.get("update_url", ""))),
+        )
+
+    @dbus.service.method(DBUS_INTERFACE, in_signature="", out_signature="i")
+    def DismissUpdateReminder(self):
+        if self.updater is None:
+            return dbus.Int32(30)
+        mins = self.updater.dismiss()
+        self._schedule_emit_state()
+        return dbus.Int32(int(mins))
+
+    @dbus.service.method(DBUS_INTERFACE, in_signature="b", out_signature="b")
+    def SetUpdateRemindersEnabled(self, enabled):
+        if self.updater is None:
+            return dbus.Boolean(False)
+        res = self.updater.set_enabled(bool(enabled))
+        self._schedule_emit_state()
+        return dbus.Boolean(res)
 
     @dbus.service.method(DBUS_INTERFACE, in_signature="", out_signature="b")
     def StopCast(self):

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/jigerdev/hezarfen-cast/security/advisories/new
+    about: Please report security problems privately.
+  - name: Roadmap
+    url: https://github.com/jigerdev/hezarfen-cast/blob/main/ROADMAP.md
+    about: Check whether your idea is already planned.
