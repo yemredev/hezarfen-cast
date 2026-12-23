@@ -41,8 +41,10 @@ class WebRTCCountedSymmetryTests(unittest.TestCase):
     def test_failed_offer_never_emits_disconnect_decrement(self):
         events = []
         mgr = wrtc.WebRTCManager(on_client_change=lambda ip, conn: events.append((ip, conn)))
+        fake_glib = mock.MagicMock()
+        fake_glib.idle_add.side_effect = lambda fn, *a: None
         with mock.patch.object(wrtc, "GST_WEBRTC_AVAILABLE", True), \
-             mock.patch.object(wrtc.GLib, "idle_add", side_effect=lambda fn, *a: None):
+             mock.patch.object(wrtc, "GLib", fake_glib, create=True):
             sid, _sdp, err = mgr.create_session("192.168.1.50", {}, "1080p60", False, "", timeout=0.05)
         self.assertIsNone(sid)
         self.assertIn("timeout", err.lower())
@@ -59,8 +61,10 @@ class WebRTCCountedSymmetryTests(unittest.TestCase):
                 sess.offer_event.set()
             return 1
 
+        fake_glib = mock.MagicMock()
+        fake_glib.idle_add.side_effect = fake_idle
         with mock.patch.object(wrtc, "GST_WEBRTC_AVAILABLE", True), \
-             mock.patch.object(wrtc.GLib, "idle_add", side_effect=fake_idle):
+             mock.patch.object(wrtc, "GLib", fake_glib, create=True):
             sid, sdp, err = mgr.create_session("192.168.1.50", {}, "1080p60", False, "", timeout=1.0)
             self.assertEqual(err, "")
             self.assertTrue(sid)
