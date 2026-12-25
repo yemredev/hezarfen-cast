@@ -1,4 +1,4 @@
-%{!?_version: %define _version 1.2.2}
+%{!?_version: %define _version 1.2.3}
 
 Name:           hezarfen-cast
 Version:        %{_version}

@@ -10,6 +10,8 @@ the systemd unit names.
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-25
+
 ### Fixed
 - **Android TV / Chromecast casts always failed with older pychromecast:** The daemon passed no model name, which crashes pychromecast 0.7.x (shipped by Debian and Deepin) before it connects.
 - **Slow Android TV boxes dropped mid-connect:** The receiver app can take over 30 seconds to open. The daemon gave up after 8.5 seconds and its fallback cancelled the pending launch. It now waits up to 45 seconds.
@@ -96,7 +98,8 @@ the systemd unit names.
 - Pairing keys are written atomically with `0600` permissions.
 - The installer builds the Deepin Dock plugin in a private temporary directory.
 
-[Unreleased]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.2...HEAD
+[Unreleased]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.3...HEAD
+[1.2.3]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/yemredev/hezarfen-cast/compare/v1.1.0...v1.2.0
