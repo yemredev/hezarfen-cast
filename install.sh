@@ -155,7 +155,8 @@ EOF
     trap 'rm -rf "$bdir"' RETURN
     cmake -S "${REPO_DIR}/plugins/deepin-dock" -B "$bdir" -DCMAKE_BUILD_TYPE=Release
     cmake --build "$bdir" -j"$(nproc)"
-    cp -a "${bdir}/libhezarfen-dock-plugin.so" "${INSTALL_DIR}/plugins/"
+    # The running Dock has this file mapped; overwriting it in place crashes the plugin.
+    cp -a --remove-destination "${bdir}/libhezarfen-dock-plugin.so" "${INSTALL_DIR}/plugins/"
     sed "s|@INSTALL_DIR@|${INSTALL_DIR}|g; s|@UID@|${uid_num}|g" \
       "${REPO_DIR}/systemd/hezarfen-deepin-dock.service.in" > "${SYSTEMD_DIR}/hezarfen-deepin-dock.service"
   fi

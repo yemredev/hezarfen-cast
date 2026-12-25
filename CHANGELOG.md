@@ -12,6 +12,7 @@ the systemd unit names.
 
 ### Fixed
 - **Update notifications never appeared:** The daemon never stored its D-Bus name, so sending the notification, its "Update Now" button and the screensaver lock during casts all failed silently.
+- **Deepin Dock plugin crashed during updates:** The installer overwrote the plugin file while the Dock was using it; it now replaces the file instead.
 
 ## [1.2.1] - 2026-12-25
 
