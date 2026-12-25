@@ -12,6 +12,7 @@ Opus 48 kHz stereo audio.
 
 import os
 import re
+import socket
 import sys
 import time
 import uuid
@@ -42,7 +43,8 @@ try:
         pipe = None
         try:
             pipe = Gst.parse_launch(
-                f"videotestsrc num-buffers=1 ! video/x-raw,width=64,height=64,format=NV12 ! {cand} ! fakesink"
+                # AMD VCN rejects frames below 128x128, so a tiny probe would wrongly force CPU encoding
+                f"videotestsrc num-buffers=1 ! video/x-raw,width=640,height=480,format=NV12 ! {cand} ! fakesink"
             )
             bus = pipe.get_bus()
             pipe.set_state(Gst.State.PLAYING)
@@ -193,6 +195,25 @@ def _resolve_window_crop(win_id):
         return None
 
 
+def _enlarge_udp_send_buffers(size=2 * 1024 * 1024):
+    """Keep keyframe bursts from overflowing the default ~208 KB socket buffer, which silently drops RTP packets."""
+    # shortcut: libnice exposes no send-buffer option, so this covers every IPv4/IPv6 UDP socket of the daemon
+    # and the kernel caps it at net.core.wmem_max; upgrade when GStreamer gains such a property.
+    for fd in os.listdir("/proc/self/fd"):
+        try:
+            sock = socket.socket(fileno=int(fd))
+        except OSError:
+            continue  # not a socket
+        try:
+            if sock.type == socket.SOCK_DGRAM and sock.family in (socket.AF_INET, socket.AF_INET6):
+                if sock.getsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF) < size:
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, size)
+        except OSError:
+            pass
+        finally:
+            sock.detach()  # the fd belongs to its original owner, never close it here
+
+
 def _quality_params(quality):
     q = (quality or "1080p60").lower()
     if "720" in q:
@@ -268,7 +289,7 @@ class WebRTCSession:
             )
         else:
             enc = (
-                f"x264enc name=venc bitrate={bitrate} key-int-max={key_int} ref=1 bframes=0 "
+                f"x264enc name=venc bitrate={bitrate} vbv-buf-capacity={cpb * 1000 // bitrate} key-int-max={key_int} ref=1 bframes=0 "
                 "speed-preset=ultrafast tune=zerolatency ! "
                 "video/x-h264,profile=constrained-baseline,stream-format=byte-stream"
             )
@@ -385,6 +406,7 @@ class WebRTCSession:
         if ld is None or ld.sdp is None:
             return
         self._offer_done = True
+        _enlarge_udp_send_buffers()
         self.offer_sdp = filter_sdp_candidates(ld.sdp.as_text(), client_ip=self.client_ip)
         self.offer_event.set()
 
