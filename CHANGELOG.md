@@ -10,6 +10,9 @@ the systemd unit names.
 
 ## [Unreleased]
 
+### Fixed
+- **Update notifications never appeared:** The daemon never stored its D-Bus name, so sending the notification, its "Update Now" button and the screensaver lock during casts all failed silently.
+
 ## [1.2.1] - 2026-12-25
 
 ### Fixed

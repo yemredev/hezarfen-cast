@@ -1883,6 +1883,7 @@ class HezarfenCastDaemon(dbus.service.Object):
 
     def __init__(self, bus_name):
         super().__init__(bus_name, DBUS_OBJECT_PATH)
+        self.bus_name = bus_name
         self.lock = threading.RLock()
         self.lan_ip = get_lan_ip()
         self.monitors = parse_monitors()
