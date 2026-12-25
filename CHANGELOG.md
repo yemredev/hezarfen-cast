@@ -10,6 +10,8 @@ the systemd unit names.
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-25
+
 ### Fixed
 - **Update notifications never appeared:** The daemon never stored its D-Bus name, so sending the notification, its "Update Now" button and the screensaver lock during casts all failed silently.
 - **Deepin Dock plugin crashed during updates:** The installer overwrote the plugin file while the Dock was using it; it now replaces the file instead.
@@ -88,7 +90,8 @@ the systemd unit names.
 - Pairing keys are written atomically with `0600` permissions.
 - The installer builds the Deepin Dock plugin in a private temporary directory.
 
-[Unreleased]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.2...HEAD
+[1.2.2]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/yemredev/hezarfen-cast/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/yemredev/hezarfen-cast/compare/v1.0.1...v1.1.0
