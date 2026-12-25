@@ -111,6 +111,14 @@ class VirtualDisplayTests(unittest.TestCase):
             self.assertTrue(any("--off" in c for c in cmds))
             self.assertTrue(any("--rmmode" in c for c in cmds))
 
+    def test_painter_overlap(self):
+        from hezarfen_extend_painter import overlaps
+
+        area = (1920, 0, 1920, 1080)
+        self.assertTrue(overlaps(area, (1900, 100, 50, 50)))
+        self.assertFalse(overlaps(area, (0, 0, 1920, 1080)))  # only touches the edge
+        self.assertFalse(overlaps(area, (2000, 1080, 50, 50)))
+
     def test_drop_position(self):
         area = (1920, 0, 1920, 1080)
         start, clamped = (100, 100, 700, 400), (1220, 200, 700, 400)

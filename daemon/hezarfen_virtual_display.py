@@ -388,7 +388,7 @@ class VirtualDisplayManager:
     def _spawn_canvas(self, cw, ch, wallpaper_path, env, pos=None):
         """Show the wallpaper in a window, or as the desktop of the virtual monitor at pos."""
         helper_code = f"""
-import gi, os, dbus, subprocess
+import gi, os, sys, dbus, subprocess
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, Gdk, GdkPixbuf, GLib
 
@@ -476,17 +476,28 @@ def follow_drag():
         drag = None
     return True
 
+def area_is_black():
+    shot = Gdk.pixbuf_get_from_window(root, *pos, cw, ch)
+    return shot is not None and not any(shot.get_pixels())
+
+def take_over():
+    # Our own window is never fully black, so a black area means the window manager skips this monitor.
+    if not area_is_black():
+        return
+    GLib.timeout_add(60, follow_drag)
+    sys.path.insert(0, {os.path.dirname(os.path.abspath(__file__))!r})
+    from hezarfen_extend_painter import Painter
+    GLib.timeout_add(16, Painter((*pos, cw, ch)).paint)
+
 if pos:
-    # KWin (Deepin) ignores outputs that are not physically connected: it paints them black and
-    # stops windows at their edge. Blocking compositing ends with this window; drops are redone here.
+    # Deepin's KWin ignores outputs that are not physically connected: it leaves them black and
+    # stops windows at their edge.
     gi.require_version("GdkX11", "3.0")
     from gi.repository import GdkX11
     screen = Gdk.Screen.get_default()
     root = screen.get_root_window()
     mouse = Gdk.Display.get_default().get_default_seat().get_pointer()
-    prop = "_KDE_NET_WM_BLOCK_COMPOSITING"
-    GLib.timeout_add(60, follow_drag)
-    subprocess.call(["xprop", "-id", hex(win.get_window().get_xid()), "-f", prop, "32c", "-set", prop, "1"])
+    GLib.timeout_add(1000, take_over)
 
 Gtk.main()
 """

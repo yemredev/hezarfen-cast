@@ -10,6 +10,9 @@ the systemd unit names.
 
 ## [Unreleased]
 
+### Fixed
+- **Monitors went black while dragging windows in Extend mode (regression in 1.2.3):** 1.2.3 turned desktop effects off during Extend, and Deepin's KWin then blacks out every monitor during a drag. Effects now stay on, and the app draws the windows of the virtual monitor itself. Title bars drawn by KWin appear there as a plain bar without text or buttons.
+
 ## [1.2.3] - 2026-12-25
 
 ### Fixed
