@@ -10,6 +10,15 @@ the systemd unit names.
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-25
+
+### Fixed
+- **AMD GPU encoding was never selected for WebRTC:** The encoder probe used a 64x64 frame, which AMD VCN rejects (minimum 128x128), so casts silently fell back to CPU `x264enc`. The probe now uses 640x480.
+- **Stutter from locally dropped packets:** Keyframe bursts could overflow the default ~208 KB UDP send buffer. The daemon now raises `SO_SNDBUF` on its UDP sockets (capped by `net.core.wmem_max`).
+
+### Changed
+- The `x264enc` fallback now applies the same per-quality buffer limit as the hardware encoders, for smaller keyframes.
+
 ## [1.2.0] - 2026-12-23
 
 ### Added
@@ -75,7 +84,8 @@ the systemd unit names.
 - Pairing keys are written atomically with `0600` permissions.
 - The installer builds the Deepin Dock plugin in a private temporary directory.
 
-[Unreleased]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/yemredev/hezarfen-cast/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/yemredev/hezarfen-cast/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/yemredev/hezarfen-cast/compare/v1.0.0...v1.0.1
