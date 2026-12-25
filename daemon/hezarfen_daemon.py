@@ -4022,7 +4022,7 @@ class HezarfenCastDaemon(dbus.service.Object):
                 from pychromecast.controllers.dashcast import DashCastController
                 if hasattr(pychromecast, "get_chromecast_from_host"):
                     cast = pychromecast.get_chromecast_from_host(
-                        (target_ip, port, None, None, dev.get("name", "Chromecast")),
+                        (target_ip, port, None, dev.get("model") or "", dev.get("name", "Chromecast")),
                         timeout=5.0,
                     )
                 else:
@@ -4048,8 +4048,15 @@ class HezarfenCastDaemon(dbus.service.Object):
                         d_ctrl = DashCastController()
                         cast.register_handler(d_ctrl)
                         d_ctrl.load_url(web_url, force=True)
-                        deadline = time.time() + 8.5
+                        # Android TV boxes can take 30+ s to open the app, and any new launch cancels the pending one.
+                        deadline = launch_ts + 45.0
+                        app_open = False
                         while time.time() < deadline:
+                            if not app_open and cast.app_id == d_ctrl.supporting_app_id:
+                                app_open = True
+                                deadline = time.time() + 8.5
+                            if getattr(cast.socket_client.receiver_controller, "launch_failure", None):
+                                break
                             with self.lock:
                                 if self.cast_attempt_id != attempt_id or self.active_device_id != dev_id:
                                     return
@@ -4074,7 +4081,9 @@ class HezarfenCastDaemon(dbus.service.Object):
                     stream_type="LIVE",
                     autoplay=True,
                 )
-                mc.block_until_active(timeout=6.5)
+                mc.block_until_active(timeout=20.0)
+                if mc.status.media_session_id is None:
+                    raise RuntimeError("receiver never started playback")
                 self._confirm_cast_approved(dev_id, "", attempt_id)
                 threading.Thread(
                     target=self._catchup_chromecast_live_edge,

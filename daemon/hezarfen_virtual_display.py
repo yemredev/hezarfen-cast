@@ -11,6 +11,7 @@ Tier 2: If the GPU/KMS driver rejects disconnected outputs, fall back cleanly to
         (`IsViewable` guaranteed for GStreamer `ximagesrc` and FFmpeg `x11grab`).
 """
 
+import inspect
 import json
 import os
 import re
@@ -191,6 +192,22 @@ def _is_window_viewable(win_id, env):
         return False
 
 
+def drop_position(area, start, now, pointer, grab):
+    """Where to put a window dropped on the virtual monitor, or None if it was not dragged there.
+
+    area, start and now are (x, y, w, h); start and now are the window's frame before and after.
+    """
+    ax, ay, aw, ah = area
+    px, py = pointer
+    if not (ax <= px < ax + aw and ay <= py < ay + ah) or start[:2] == now[:2]:
+        return None
+    if start[2:] != now[2:] and start[0] >= ax:
+        return None  # resized in place; a maximized window dragged over also changes size
+    x = px - min(max(grab[0], 0), now[2] - 1)
+    y = py - min(max(grab[1], 0), now[3] - 1)
+    return max(ax, min(x, ax + aw - now[2])), max(ay, min(y, ay + ah - now[3]))
+
+
 class VirtualDisplayManager:
     """Manages hybrid XRandR virtual monitor + visible fallback canvas 2nd screen."""
 
@@ -368,39 +385,24 @@ class VirtualDisplayManager:
                 self._cleanup_xrandr_output(out, mode_name, env)
         return None
 
-    def _try_activate_canvas(self, width, height, wallpaper_path, env):
-        # Compute canvas size that fits comfortably inside the primary screen
-        cw, ch = int(width), int(height)
-        try:
-            xr_out = subprocess.check_output(
-                ["xrandr", "--query"],
-                text=True,
-                timeout=2.0,
-                env=env,
-                stderr=subprocess.DEVNULL,
-            )
-            parsed = parse_xrandr_state(xr_out)
-            if parsed["active"]:
-                prim = next((m for m in parsed["active"] if m["primary"]), parsed["active"][0])
-                cw = min(cw, max(640, int(prim["w"] * 0.72)))
-                ch = min(ch, max(480, int(prim["h"] * 0.72)))
-        except Exception:
-            cw = min(cw, 1280)
-            ch = min(ch, 720)
-        cw -= (cw % 2)
-        ch -= (ch % 2)
-
+    def _spawn_canvas(self, cw, ch, wallpaper_path, env, pos=None):
+        """Show the wallpaper in a window, or as the desktop of the virtual monitor at pos."""
         helper_code = f"""
-import gi, os, dbus
+import gi, os, dbus, subprocess
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, Gdk, GdkPixbuf
+from gi.repository import Gtk, Gdk, GdkPixbuf, GLib
 
 wp = {repr(wallpaper_path or "")}
 cw, ch = {cw}, {ch}
 win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
 win.set_title("HezarfenExtendedScreen")
 win.set_default_size(cw, ch)
-win.set_decorated(True)
+pos = {pos!r}
+win.set_decorated(pos is None)
+if pos:
+    win.set_type_hint(Gdk.WindowTypeHint.DESKTOP)
+    win.set_accept_focus(False)
+    win.move(*pos)
 win.set_keep_below(True)
 win.set_skip_pager_hint(True)
 
@@ -419,7 +421,11 @@ overlay = Gtk.Overlay()
 bg_added = False
 if wp and os.path.exists(wp):
     try:
-        pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(wp, cw, ch, False)
+        _fmt, iw, ih = GdkPixbuf.Pixbuf.get_file_info(wp)
+        k = max(cw / iw, ch / ih)
+        sw, sh = max(cw, round(iw * k)), max(ch, round(ih * k))
+        pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(wp, sw, sh, False)
+        pix = pix.new_subpixbuf((sw - cw) // 2, (sh - ch) // 2, cw, ch)
         img = Gtk.Image.new_from_pixbuf(pix)
         overlay.add(img)
         bg_added = True
@@ -442,15 +448,81 @@ overlay.add_overlay(hint)
 
 win.add(overlay)
 win.show_all()
+
+{inspect.getsource(drop_position)}
+drag = None
+
+def frame(w):
+    f = w.get_frame_extents()
+    return f.x, f.y, f.width, f.height
+
+def drop(w, start, pointer, grab):
+    Gdk.error_trap_push()
+    to = drop_position((*pos, cw, ch), start, frame(w), pointer, grab)
+    if not Gdk.error_trap_pop() and to:
+        subprocess.call(["wmctrl", "-i", "-r", hex(w.get_xid()), "-e", "0,%d,%d,-1,-1" % to])
+
+def follow_drag():
+    global drag
+    _w, x, y, mask = root.get_device_position(mouse)
+    if mask & Gdk.ModifierType.BUTTON1_MASK:
+        w = screen.get_active_window()
+        if w and (drag is None or drag[0].get_xid() != w.get_xid()):
+            Gdk.error_trap_push()
+            f = frame(w)
+            drag = None if Gdk.error_trap_pop() else (w, f, (x - f[0], y - f[1]))
+    elif drag:
+        GLib.timeout_add(100, drop, drag[0], drag[1], (x, y), drag[2])  # after KWin ends its own move
+        drag = None
+    return True
+
+if pos:
+    # KWin (Deepin) ignores outputs that are not physically connected: it paints them black and
+    # stops windows at their edge. Blocking compositing ends with this window; drops are redone here.
+    gi.require_version("GdkX11", "3.0")
+    from gi.repository import GdkX11
+    screen = Gdk.Screen.get_default()
+    root = screen.get_root_window()
+    mouse = Gdk.Display.get_default().get_default_seat().get_pointer()
+    prop = "_KDE_NET_WM_BLOCK_COMPOSITING"
+    GLib.timeout_add(60, follow_drag)
+    subprocess.call(["xprop", "-id", hex(win.get_window().get_xid()), "-f", prop, "32c", "-set", prop, "1"])
+
 Gtk.main()
 """
+        if pos:
+            env = {**env, "GDK_SCALE": "1", "GDK_BACKEND": "x11"}  # pos and size are physical X11 pixels
+        return subprocess.Popen(
+            ["python3", "-c", helper_code],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=env,
+        )
+
+    def _try_activate_canvas(self, width, height, wallpaper_path, env):
+        # Compute canvas size that fits comfortably inside the primary screen
+        cw, ch = int(width), int(height)
         try:
-            proc = subprocess.Popen(
-                ["python3", "-c", helper_code],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+            xr_out = subprocess.check_output(
+                ["xrandr", "--query"],
+                text=True,
+                timeout=2.0,
                 env=env,
+                stderr=subprocess.DEVNULL,
             )
+            parsed = parse_xrandr_state(xr_out)
+            if parsed["active"]:
+                prim = next((m for m in parsed["active"] if m["primary"]), parsed["active"][0])
+                cw = min(cw, max(640, int(prim["w"] * 0.72)))
+                ch = min(ch, max(480, int(prim["h"] * 0.72)))
+        except Exception:
+            cw = min(cw, 1280)
+            ch = min(ch, 720)
+        cw -= (cw % 2)
+        ch -= (ch % 2)
+
+        try:
+            proc = self._spawn_canvas(cw, ch, wallpaper_path, env)
             for _ in range(20):
                 time.sleep(0.12)
                 if proc.poll() is not None:
@@ -527,6 +599,13 @@ Gtk.main()
                     "window_id": "",
                     "info": res["info"],
                 }
+                # Deepin paints no desktop on an output it sees as disconnected, so the TV would stay black.
+                try:
+                    self.canvas_proc = self._spawn_canvas(
+                        res["width"], res["height"], wallpaper_path, e, pos=(res["x"], res["y"])
+                    )
+                except OSError:
+                    pass
                 return dict(self.geometry)
 
             c_res = self._try_activate_canvas(width, height, wallpaper_path, e)
@@ -574,10 +653,6 @@ Gtk.main()
             self.canvas_wid = ""
             self.info_message = ""
 
-        if backend == "xrandr" or out or mode:
-            self._cleanup_xrandr_output(out, mode, e)
-            self._remove_state_file()
-
         if proc is not None and proc.poll() is None:
             try:
                 proc.terminate()
@@ -588,6 +663,10 @@ Gtk.main()
                     proc.wait(timeout=0.5)
                 except Exception:
                     pass
+        if backend == "xrandr" or out or mode:
+            self._cleanup_xrandr_output(out, mode, e)
+            self._remove_state_file()
+
         if backend == "canvas":
             try:
                 subprocess.run(

@@ -10,6 +10,12 @@ the systemd unit names.
 
 ## [Unreleased]
 
+### Fixed
+- **Android TV / Chromecast casts always failed with older pychromecast:** The daemon passed no model name, which crashes pychromecast 0.7.x (shipped by Debian and Deepin) before it connects.
+- **Slow Android TV boxes dropped mid-connect:** The receiver app can take over 30 seconds to open. The daemon gave up after 8.5 seconds and its fallback cancelled the pending launch. It now waits up to 45 seconds.
+- **False "casting" status:** The Chromecast fallback reported success even when the TV never started playing.
+- **Black second screen in Extend mode on Deepin:** KWin there ignores the virtual monitor, so it stayed black and windows stopped at its edge. It now shows your wallpaper, and windows dragged onto it stay there. Desktop effects pause while Extend is on. Maximized and fullscreen windows still open on a real monitor; use Mirror for those.
+
 ## [1.2.2] - 2026-12-25
 
 ### Fixed

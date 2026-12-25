@@ -82,8 +82,11 @@ class VirtualDisplayTests(unittest.TestCase):
                 return ""
 
             ok_res = mock.MagicMock(returncode=0)
+            desktop = mock.MagicMock()
+            desktop.poll.return_value = None
             with mock.patch.object(vd.subprocess, "check_output", side_effect=fake_check_output), \
                  mock.patch.object(vd.subprocess, "run", return_value=ok_res), \
+                 mock.patch.object(vd.subprocess, "Popen", return_value=desktop) as popen, \
                  mock.patch.object(vd.time, "sleep", return_value=None):
                 res = mgr.activate(1920, 1080, 60)
 
@@ -92,13 +95,32 @@ class VirtualDisplayTests(unittest.TestCase):
             self.assertEqual((res["x"], res["y"], res["width"], res["height"]), (1920, 0, 1920, 1080))
             self.assertTrue(os.path.exists(st_file))
             self.assertEqual(stat.S_IMODE(os.stat(st_file).st_mode), 0o600)
+            # The new monitor gets a wallpaper; without it the TV shows plain black.
+            helper = popen.call_args.args[0][2]
+            self.assertIn("pos = (1920, 0)", helper)
+            compile(helper, "helper", "exec")
 
-            with mock.patch.object(vd.subprocess, "run", return_value=ok_res) as run_mock:
+            def fake_run(*_a, **_kw):
+                desktop.terminate.assert_called_once()  # closed before its monitor goes away
+                return ok_res
+
+            with mock.patch.object(vd.subprocess, "run", side_effect=fake_run) as run_mock:
                 mgr.deactivate()
             self.assertFalse(os.path.exists(st_file))
             cmds = [c.args[0] for c in run_mock.call_args_list]
             self.assertTrue(any("--off" in c for c in cmds))
             self.assertTrue(any("--rmmode" in c for c in cmds))
+
+    def test_drop_position(self):
+        area = (1920, 0, 1920, 1080)
+        start, clamped = (100, 100, 700, 400), (1220, 200, 700, 400)
+        drop = vd.drop_position
+        self.assertEqual(drop(area, start, clamped, (2500, 300), (50, 10)), (2450, 290))
+        self.assertEqual(drop(area, start, clamped, (3800, 1070), (50, 10)), (3140, 680))  # kept fully visible
+        self.assertEqual(drop(area, (0, 0, 1920, 1200), clamped, (2500, 300), (1500, 10)), (1920, 290))  # was maximized
+        self.assertIsNone(drop(area, start, clamped, (1500, 300), (50, 10)))  # dropped on a real monitor
+        self.assertIsNone(drop(area, start, start, (2500, 300), (50, 10)))  # not moved, e.g. selecting text
+        self.assertIsNone(drop(area, (2000, 100, 700, 400), (2100, 100, 600, 400), (2100, 300), (0, 200)))  # resized
 
     def test_tier1_rejected_falls_back_to_visible_canvas(self):
         with tempfile.TemporaryDirectory() as tmpd:
