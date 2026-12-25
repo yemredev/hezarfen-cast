@@ -10,6 +10,8 @@ the systemd unit names.
 
 ## [Unreleased]
 
+## [1.2.4] - 2026-12-25
+
 ### Fixed
 - **Monitors went black while dragging windows in Extend mode (regression in 1.2.3):** 1.2.3 turned desktop effects off during Extend, and Deepin's KWin then blacks out every monitor during a drag. Effects now stay on, and the app draws the windows of the virtual monitor itself. Title bars drawn by KWin appear there as a plain bar without text or buttons.
 
@@ -101,7 +103,8 @@ the systemd unit names.
 - Pairing keys are written atomically with `0600` permissions.
 - The installer builds the Deepin Dock plugin in a private temporary directory.
 
-[Unreleased]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.3...HEAD
+[Unreleased]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.4...HEAD
+[1.2.4]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.3...v1.2.4
 [1.2.3]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.0...v1.2.1
