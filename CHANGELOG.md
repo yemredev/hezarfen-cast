@@ -10,6 +10,9 @@ the systemd unit names.
 
 ## [Unreleased]
 
+### Fixed
+- **Fullscreen and maximized windows jumped from the TV to the main monitor in Extend mode (Deepin):** They now stay on the TV and fill it. Maximizing again restores the window, and leaving fullscreen returns it to its place on the TV. Windows opened while the mouse is on the TV open there too.
+
 ## [1.2.4] - 2026-12-25
 
 ### Fixed

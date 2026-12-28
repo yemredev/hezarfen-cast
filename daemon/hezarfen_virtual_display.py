@@ -487,7 +487,9 @@ def take_over():
     GLib.timeout_add(60, follow_drag)
     sys.path.insert(0, {os.path.dirname(os.path.abspath(__file__))!r})
     from hezarfen_extend_painter import Painter
+    from hezarfen_extend_windows import WindowKeeper
     GLib.timeout_add(16, Painter((*pos, cw, ch)).paint)
+    GLib.timeout_add(60, WindowKeeper((*pos, cw, ch), screen, mouse).tick)
 
 if pos:
     # Deepin's KWin ignores outputs that are not physically connected: it leaves them black and

@@ -119,6 +119,16 @@ class VirtualDisplayTests(unittest.TestCase):
         self.assertFalse(overlaps(area, (0, 0, 1920, 1080)))  # only touches the edge
         self.assertFalse(overlaps(area, (2000, 1080, 50, 50)))
 
+    def test_maximize_on_virtual_monitor(self):
+        from hezarfen_extend_windows import centered, maximize_target
+
+        area, normal = (1920, 0, 1920, 1080), (2300, 300, 700, 450)
+        self.assertEqual(maximize_target(area, normal, None), area)
+        self.assertEqual(maximize_target(area, normal, (2000, 0, 50, 50)), area)
+        self.assertEqual(maximize_target(area, area, normal), normal)  # second click restores
+        self.assertEqual(maximize_target(area, area, None), area)
+        self.assertEqual(centered(area, (0, 0, 2560, 540)), (1920, 270, 1920, 540))
+
     def test_drop_position(self):
         area = (1920, 0, 1920, 1080)
         start, clamped = (100, 100, 700, 400), (1220, 200, 700, 400)
