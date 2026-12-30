@@ -115,6 +115,15 @@ except Exception as _vdisp_err:
     VirtualDisplayManager = None
 
 try:
+    from hezarfen_extend_compositor import ExtendCompositor, canvas_client_rect, cleanup_hidden_windows
+except Exception as _ecomp_err:
+    print(f"[hezarfen-cast] Extend compositor load warning: {_ecomp_err}", file=sys.stderr, flush=True)
+    ExtendCompositor = None
+    canvas_client_rect = None
+    def cleanup_hidden_windows(*_args, **_kwargs):
+        return None
+
+try:
     from hezarfen_updater import UpdateReminderManager, is_safe_release_url
 except Exception as _upd_err:
     print(f"[hezarfen-cast] Updater module load warning: {_upd_err}", file=sys.stderr, flush=True)
@@ -878,6 +887,28 @@ class FastStreamingHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
 
 
+def _start_extend_feeder(daemon, proc, comp):
+    """Feed raw composited frames into an ffmpeg process for the Extend canvas."""
+    if not comp or ExtendCompositor is None:
+        return None
+    stop_epoch = daemon.stop_epoch if daemon else 0
+
+    def _run():
+        try:
+            ec = ExtendCompositor(
+                comp.get("canvas_wid", ""),
+                comp.get("display"),
+                comp.get("fps", 20),
+            )
+            ec.feed(proc, lambda: bool(daemon is not None and daemon.stop_epoch != stop_epoch))
+        except Exception as exc:
+            _log(f"extend compositor error: {exc}")
+
+    t = threading.Thread(target=_run, daemon=True)
+    t.start()
+    return t
+
+
 class StreamHandler(BaseHTTPRequestHandler):
     """Multi-format live screen & audio HTTP/WebSocket streaming handler (WS-Binary, MPEG-TS, fMP4, HLS .m3u8, MJPEG, AAC)."""
 
@@ -1500,6 +1531,16 @@ class StreamHandler(BaseHTTPRequestHandler):
 
         w, h, x, y = mon["width"], mon["height"], mon["x"], mon["y"]
         win_id = mon.get("window_id", "")
+        comp = None
+        if mon.get("compositor") and ExtendCompositor is not None:
+            comp = {
+                "canvas_wid": str(mon.get("window_id", "") or ""),
+                "display": display,
+                "fps": 20,
+            }
+            win_id = ""
+        elif mon.get("grab_region"):
+            win_id = ""
         target_w = 1920 if "1080" in quality else 1280
         target_h = 1080 if target_w == 1920 else 720
         fps = "60" if "60" in quality else "30"
@@ -1526,29 +1567,45 @@ class StreamHandler(BaseHTTPRequestHandler):
         if use_vaapi:
             cmd += ["-vaapi_device", VAAPI_DEVICE]
 
+        # Both sound and picture carry real-time (wallclock) timestamps from the same
+        # clock. That keeps audio and video in step even if a frame is late, so a long
+        # cast never drifts and any TV buffering delay is the same for both.
         if audio_enabled and audio_src:
             cmd += [
-                "-f", "pulse", "-fragment_size", "2048", "-thread_queue_size", "128", "-i", audio_src,
+                "-f", "pulse", "-fragment_size", "1024", "-thread_queue_size", "512",
+                "-use_wallclock_as_timestamps", "1", "-i", audio_src,
             ]
         else:
             cmd += [
                 "-f", "lavfi", "-thread_queue_size", "32",
+                "-use_wallclock_as_timestamps", "1",
                 "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
             ]
 
-        cmd += [
-            "-f", "x11grab", "-draw_mouse", "1",
-            "-thread_queue_size", "16",
-            "-framerate", fps,
-        ]
-        if win_id:
-            cmd += ["-window_id", win_id, "-i", display]
+        if comp:
+            cmd += [
+                "-f", "rawvideo", "-pix_fmt", "rgb24",
+                "-thread_queue_size", "16",
+                "-use_wallclock_as_timestamps", "1",
+                "-framerate", str(comp["fps"]),
+                "-video_size", f"{w}x{h}",
+                "-i", "pipe:0",
+            ]
         else:
-            cmd += ["-video_size", f"{w}x{h}", "-i", f"{display}+{x},{y}"]
+            cmd += [
+                "-f", "x11grab", "-draw_mouse", "1",
+                "-thread_queue_size", "16",
+                "-use_wallclock_as_timestamps", "1",
+                "-framerate", fps,
+            ]
+            if win_id:
+                cmd += ["-window_id", win_id, "-i", display]
+            else:
+                cmd += ["-video_size", f"{w}x{h}", "-i", f"{display}+{x},{y}"]
 
         cmd += ["-map", "1:v:0", "-map", "0:a:0"]
 
-        exact_fit = (not win_id) and (w == target_w) and (h == target_h)
+        exact_fit = (not win_id) and (not comp) and (w == target_w) and (h == target_h)
         if use_vaapi:
             if exact_fit:
                 vf_vaapi = "scale=out_color_matrix=bt709,format=nv12,hwupload"
@@ -1582,13 +1639,13 @@ class StreamHandler(BaseHTTPRequestHandler):
                 "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
             ]
 
-        # Monotonic sample-counted audio PTS prevents PipeWire backward-DTS stutter on ExoPlayer/Chromecast
+        # Fill tiny capture gaps without touching the shared wallclock time line.
         cmd += [
-            "-af", "asetpts=N/SR/TB",
+            "-af", "aresample=async=1000",
             "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
             "-max_delay", "0", "-flush_packets", "1",
         ]
-        return cmd, env
+        return cmd, env, comp
 
     def _serve_ws_fmp4(self, daemon):
         self.close_connection = True
@@ -1621,7 +1678,7 @@ class StreamHandler(BaseHTTPRequestHandler):
         daemon.notify_client_connected(client_ip, "/ws-fmp4")
         proc = None
         try:
-            cmd, env = self._build_fmp4_cmd(daemon, is_mse=True)
+            cmd, env, comp = self._build_fmp4_cmd(daemon, is_mse=True)
             cmd += [
                 "-movflags", "+frag_keyframe+empty_moov+default_base_moof+omit_tfhd_offset",
                 "-frag_duration", "120000",
@@ -1631,6 +1688,7 @@ class StreamHandler(BaseHTTPRequestHandler):
                 daemon.ensure_audio_keepalive()
             proc = subprocess.Popen(
                 cmd,
+                stdin=subprocess.PIPE if comp else None,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 env=env,
@@ -1638,6 +1696,7 @@ class StreamHandler(BaseHTTPRequestHandler):
             )
             err_buf = _start_stderr_drain(proc)
             daemon.register_stream_process(proc, is_video_stream=True)
+            _start_extend_feeder(daemon, proc, comp)
             fd = proc.stdout.fileno()
             while daemon.stop_epoch == stop_epoch:
                 chunk = os.read(fd, 65536)
@@ -1700,6 +1759,8 @@ class StreamHandler(BaseHTTPRequestHandler):
 
         w, h, x, y = mon["width"], mon["height"], mon["x"], mon["y"]
         win_id = mon.get("window_id", "")
+        if mon.get("compositor") or mon.get("grab_region"):
+            win_id = ""
         target_w = 1920 if "1080" in quality else 1280
         target_h = 1080 if target_w == 1920 else 720
 
@@ -1787,7 +1848,7 @@ class StreamHandler(BaseHTTPRequestHandler):
         self._add_dlna_headers("video/mp4" if is_mp4 else "video/mp2t")
         self.end_headers()
 
-        cmd, env = self._build_fmp4_cmd(daemon, is_mse=False)
+        cmd, env, comp = self._build_fmp4_cmd(daemon, is_mse=False)
         if is_mp4:
             cmd += [
                 "-movflags", "+frag_keyframe+empty_moov+default_base_moof+omit_tfhd_offset",
@@ -1799,9 +1860,9 @@ class StreamHandler(BaseHTTPRequestHandler):
                 "-f", "mpegts", "pipe:1",
             ]
 
-        self._pipe_process(cmd, env, daemon, is_video_stream=True)
+        self._pipe_process(cmd, env, daemon, is_video_stream=True, comp=comp)
 
-    def _pipe_process(self, cmd, env, daemon, is_video_stream=True):
+    def _pipe_process(self, cmd, env, daemon, is_video_stream=True, comp=None):
         proc = None
         stop_epoch = daemon.stop_epoch if daemon else 0
         try:
@@ -1815,6 +1876,7 @@ class StreamHandler(BaseHTTPRequestHandler):
                 daemon.ensure_audio_keepalive()
             proc = subprocess.Popen(
                 cmd,
+                stdin=subprocess.PIPE if comp else None,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 env=env,
@@ -1823,6 +1885,8 @@ class StreamHandler(BaseHTTPRequestHandler):
             err_buf = _start_stderr_drain(proc)
             if daemon:
                 daemon.register_stream_process(proc, is_video_stream=is_video_stream)
+            if comp:
+                _start_extend_feeder(daemon, proc, comp)
             fd = proc.stdout.fileno()
             try:
                 import fcntl
@@ -1852,6 +1916,11 @@ class StreamHandler(BaseHTTPRequestHandler):
                 try:
                     if proc.stdout:
                         proc.stdout.close()
+                except Exception:
+                    pass
+                try:
+                    if proc.stdin:
+                        proc.stdin.close()
                 except Exception:
                     pass
                 if proc.poll() is None:
@@ -1943,6 +2012,10 @@ class HezarfenCastDaemon(dbus.service.Object):
         )
         if self.vdisplay is not None:
             self.vdisplay.cleanup_stale()
+        try:
+            cleanup_hidden_windows()
+        except Exception:
+            pass
         self.stop_extend_screen_window()
 
         self.devices = {}
@@ -2078,6 +2151,8 @@ class HezarfenCastDaemon(dbus.service.Object):
 
             w, h, x, y = mon["width"], mon["height"], mon["x"], mon["y"]
             win_id = mon.get("window_id", "")
+            if mon.get("grab_region"):
+                win_id = ""
             is_1080 = "1080" in quality
             fps = "30"
             qv = "5"
@@ -2228,6 +2303,8 @@ class HezarfenCastDaemon(dbus.service.Object):
             mon = self.get_selected_monitor_geometry()
             w, h, x, y = mon["width"], mon["height"], mon["x"], mon["y"]
             win_id = mon.get("window_id", "")
+            if mon.get("grab_region"):
+                win_id = ""
             target_w = 1920 if "1080" in self.quality else 1280
             target_h = 1080 if "1080" in self.quality else 720
             display = os.environ.get("DISPLAY", ":0")
@@ -2536,6 +2613,38 @@ class HezarfenCastDaemon(dbus.service.Object):
                 chosen["x"] = int(vres.get("x", chosen["x"]))
                 chosen["y"] = int(vres.get("y", chosen["y"]))
                 chosen["window_id"] = str(vres.get("window_id", "") or "")
+                # A compositor returns only the canvas pixels for -window_id, so grabbed windows on top
+                # would never show. Use the window compositor for the canvas backend instead.
+                chosen["grab_region"] = vres.get("backend") == "canvas"
+                if chosen["grab_region"] and chosen["window_id"]:
+                    chosen["compositor"] = True
+                    rect = None
+                    if canvas_client_rect is not None:
+                        try:
+                            rect = canvas_client_rect(chosen["window_id"])
+                        except Exception:
+                            rect = None
+                    if rect:
+                        chosen["x"], chosen["y"], chosen["width"], chosen["height"] = rect
+                    else:
+                        try:
+                            env = os.environ.copy()
+                            env.setdefault("DISPLAY", ":0")
+                            info = subprocess.check_output(
+                                ["xwininfo", "-id", chosen["window_id"]],
+                                text=True, timeout=1.0, env=env, stderr=subprocess.DEVNULL,
+                            )
+                            kv = {}
+                            for line in info.splitlines():
+                                if ":" in line:
+                                    k, v = line.split(":", 1)
+                                    kv[k.strip()] = v.strip().split()[0] if v.strip() else ""
+                            chosen["x"] = int(kv.get("Absolute upper-left X", chosen["x"]))
+                            chosen["y"] = int(kv.get("Absolute upper-left Y", chosen["y"]))
+                            chosen["width"] = int(kv.get("Width", chosen["width"]))
+                            chosen["height"] = int(kv.get("Height", chosen["height"]))
+                        except Exception:
+                            pass
         return chosen
 
     def _setup_notification_actions(self):

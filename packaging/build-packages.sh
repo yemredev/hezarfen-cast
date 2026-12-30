@@ -103,7 +103,7 @@ Priority: optional
 Architecture: all
 Maintainer: jigerdev <261139265+jigerdev@users.noreply.github.com>
 Homepage: https://github.com/yemredev/hezarfen-cast
-Depends: python3, python3-dbus, python3-gi, gir1.2-gtk-3.0, gir1.2-gstreamer-1.0, gir1.2-gst-plugins-base-1.0, gir1.2-gst-plugins-bad-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-nice, gstreamer1.0-x, ffmpeg, x11-utils, x11-xserver-utils, pulseaudio-utils
+Depends: python3, python3-dbus, python3-gi, python3-xlib, python3-pil, gir1.2-gtk-3.0, gir1.2-gstreamer-1.0, gir1.2-gst-plugins-base-1.0, gir1.2-gst-plugins-bad-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-nice, gstreamer1.0-x, ffmpeg, x11-utils, x11-xserver-utils, pulseaudio-utils
 Recommends: python3-pychromecast, gir1.2-ayatanaappindicator3-0.1, avahi-utils, wmctrl, xdotool
 Description: Ultra-low-latency Linux screen mirroring via GPU WebRTC
  Hezarfen Cast mirrors your Linux desktop and system audio to Smart TVs

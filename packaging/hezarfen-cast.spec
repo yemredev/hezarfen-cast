@@ -11,6 +11,8 @@ BuildArch:      noarch
 Requires:       python3
 Requires:       python3-dbus
 Requires:       python3-gobject
+Requires:       python3-xlib
+Requires:       python3-pillow
 Requires:       gtk3
 Requires:       gstreamer1
 Requires:       gstreamer1-plugins-base

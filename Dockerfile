@@ -10,7 +10,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     HEZARFEN_PORT=8989
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3 python3-dbus python3-gi python3-pychromecast \
+      python3 python3-dbus python3-gi python3-pychromecast python3-xlib python3-pil \
       gir1.2-gtk-3.0 gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 gir1.2-gst-plugins-bad-1.0 \
       gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
       gstreamer1.0-plugins-ugly gstreamer1.0-nice gstreamer1.0-x \
