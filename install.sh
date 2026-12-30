@@ -62,7 +62,7 @@ install_deps() {
     log "Detected Debian / Ubuntu / Mint / Deepin (apt). Installing runtime dependencies..."
     $sudo_cmd apt-get update -qq
     $sudo_cmd apt-get install -y \
-      python3 python3-dbus python3-gi python3-pychromecast \
+      python3 python3-dbus python3-gi python3-pychromecast python3-xlib python3-pil \
       gir1.2-gtk-3.0 gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 gir1.2-gst-plugins-bad-1.0 \
       gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
       gstreamer1.0-plugins-ugly gstreamer1.0-nice gstreamer1.0-x \
@@ -73,7 +73,7 @@ install_deps() {
   elif command -v dnf >/dev/null 2>&1; then
     log "Detected Fedora / RHEL (dnf). Installing runtime dependencies..."
     $sudo_cmd dnf install -y \
-      python3 python3-dbus python3-gobject python3-pychromecast \
+      python3 python3-dbus python3-gobject python3-pychromecast python3-xlib python3-pillow \
       gtk3 libayatana-appindicator-gtk3 \
       gstreamer1 gstreamer1-plugins-base gstreamer1-plugins-good \
       gstreamer1-plugins-bad-free gstreamer1-plugins-ugly-free gstreamer1-plugin-nice \
@@ -81,14 +81,14 @@ install_deps() {
   elif command -v pacman >/dev/null 2>&1; then
     log "Detected Arch / Manjaro (pacman). Installing runtime dependencies..."
     $sudo_cmd pacman -S --needed --noconfirm \
-      python python-dbus python-gobject gtk3 libayatana-appindicator \
+      python python-dbus python-gobject gtk3 libayatana-appindicator python-xlib python-pillow \
       gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly libnice \
       ffmpeg avahi wmctrl xdotool xorg-xwininfo xorg-xrandr libpulse
     python3 -m pip install --user --break-system-packages pychromecast 2>/dev/null || true
   elif command -v zypper >/dev/null 2>&1; then
     log "Detected openSUSE (zypper). Installing runtime dependencies..."
     $sudo_cmd zypper install -y \
-      python3 python3-dbus-python python3-gobject gtk3 typelib-1_0-AyatanaAppIndicator3-0_1 \
+      python3 python3-dbus-python python3-gobject gtk3 typelib-1_0-AyatanaAppIndicator3-0_1 python3-xlib python3-Pillow \
       gstreamer gstreamer-plugins-base gstreamer-plugins-good gstreamer-plugins-bad \
       gstreamer-plugins-ugly gstreamer-plugin-nice ffmpeg avahi-utils wmctrl xdotool xwininfo pulseaudio-utils || true
     python3 -m pip install --user --break-system-packages pychromecast 2>/dev/null || true

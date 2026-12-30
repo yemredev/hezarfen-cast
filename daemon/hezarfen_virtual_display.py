@@ -403,7 +403,6 @@ if pos:
     win.set_type_hint(Gdk.WindowTypeHint.DESKTOP)
     win.set_accept_focus(False)
     win.move(*pos)
-win.set_keep_below(True)
 win.set_skip_pager_hint(True)
 
 def on_destroy(*_args):
@@ -436,7 +435,7 @@ if not bg_added:
     eb.override_background_color(Gtk.StateFlags.NORMAL, Gdk.RGBA(0.08, 0.10, 0.14, 1.0))
     overlay.add(eb)
 
-hint = Gtk.Label(label="Hezarfen 2nd Screen — Drag any window onto this area")
+hint = Gtk.Label(label="Hezarfen 2nd Screen — TV background")
 hint.set_halign(Gtk.Align.END)
 hint.set_valign(Gtk.Align.START)
 hint.set_margin_top(10)
@@ -511,24 +510,8 @@ Gtk.main()
         )
 
     def _try_activate_canvas(self, width, height, wallpaper_path, env):
-        # Compute canvas size that fits comfortably inside the primary screen
+        # Always use the full TV frame size (1920x1080 by default).
         cw, ch = int(width), int(height)
-        try:
-            xr_out = subprocess.check_output(
-                ["xrandr", "--query"],
-                text=True,
-                timeout=2.0,
-                env=env,
-                stderr=subprocess.DEVNULL,
-            )
-            parsed = parse_xrandr_state(xr_out)
-            if parsed["active"]:
-                prim = next((m for m in parsed["active"] if m["primary"]), parsed["active"][0])
-                cw = min(cw, max(640, int(prim["w"] * 0.72)))
-                ch = min(ch, max(480, int(prim["h"] * 0.72)))
-        except Exception:
-            cw = min(cw, 1280)
-            ch = min(ch, 720)
         cw -= (cw % 2)
         ch -= (ch % 2)
 
@@ -549,15 +532,35 @@ Gtk.main()
                     if out:
                         wid = out.splitlines()[-1].strip()
                         if _is_window_viewable(wid, env):
+                            wx, wy, ww, wh = 0, 0, cw, ch
+                            try:
+                                info = subprocess.check_output(
+                                    ["xwininfo", "-id", wid],
+                                    text=True,
+                                    timeout=1.0,
+                                    env=env,
+                                    stderr=subprocess.DEVNULL,
+                                )
+                                kv = {}
+                                for line in info.splitlines():
+                                    if ":" in line:
+                                        k, v = line.split(":", 1)
+                                        kv[k.strip()] = v.strip().split()[0] if v.strip() else ""
+                                wx = int(kv.get("Absolute upper-left X", wx))
+                                wy = int(kv.get("Absolute upper-left Y", wy))
+                                ww = int(kv.get("Width", cw))
+                                wh = int(kv.get("Height", ch))
+                            except Exception:
+                                pass
                             return {
                                 "backend": "canvas",
                                 "proc": proc,
                                 "window_id": wid,
-                                "width": cw,
-                                "height": ch,
-                                "x": 0,
-                                "y": 0,
-                                "info": f"2nd Screen Canvas ({cw}×{ch}; enable VKMS for edge-extend)",
+                                "width": ww,
+                                "height": wh,
+                                "x": wx,
+                                "y": wy,
+                                "info": f"2nd Screen Canvas ({ww}×{wh}; enable VKMS for edge-extend)",
                             }
                 except Exception:
                     pass
@@ -589,8 +592,8 @@ Gtk.main()
                     except Exception:
                         pass
             elif self.backend == "canvas" and self.canvas_proc is not None and self.canvas_proc.poll() is None:
-                if _is_window_viewable(self.canvas_wid, e):
-                    return dict(self.geometry)
+                # A minimized canvas keeps casting: the compositor uses cached pixels.
+                return dict(self.geometry)
 
             self.deactivate(env=e)
 
