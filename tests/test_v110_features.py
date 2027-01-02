@@ -154,9 +154,15 @@ class VirtualDisplayTests(unittest.TestCase):
                 if cmd[:2] == ["xdotool", "search"]:
                     return "1234567\n"
                 if cmd[:2] == ["xwininfo", "-id"]:
-                    return "  Map State: IsViewable\n"
+                    return (
+                        f"  Absolute upper-left X:  {canvas_x}\n  Absolute upper-left Y:  40\n"
+                        "  Width: 1382\n  Height: 777\n  Map State: IsViewable\n"
+                    )
+                if cmd[:2] == ["xwininfo", "-root"]:
+                    return "  Width: 1920\n  Height: 1200\n"
                 return ""
 
+            canvas_x = 100
             fake_proc = mock.MagicMock()
             fake_proc.poll.return_value = None
             with mock.patch.object(vd.subprocess, "check_output", side_effect=fake_check_output), \
@@ -164,9 +170,14 @@ class VirtualDisplayTests(unittest.TestCase):
                  mock.patch.object(vd.subprocess, "Popen", return_value=fake_proc), \
                  mock.patch.object(vd.time, "sleep", return_value=None):
                 res = mgr.activate(1920, 1080, 60)
+                canvas_x = 1000  # the user moved it partly off the screen
+                moved = mgr.activate(1920, 1080, 60)
 
             self.assertEqual(res["backend"], "canvas")
-            self.assertEqual(res["window_id"], "1234567")
+            # The screen area is captured, not the window: otherwise windows placed on it are missing.
+            self.assertEqual(res["window_id"], "")
+            self.assertEqual([res[k] for k in ("x", "y", "width", "height")], [100, 40, 1382, 776])
+            self.assertEqual([moved[k] for k in ("x", "y", "width", "height")], [1000, 40, 920, 776])
             self.assertFalse(os.path.exists(st_file))
 
             with mock.patch.object(vd.subprocess, "run", return_value=mock.MagicMock(returncode=0)):

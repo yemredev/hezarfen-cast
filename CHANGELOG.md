@@ -12,6 +12,7 @@ the systemd unit names.
 
 ### Fixed
 - **Fullscreen and maximized windows jumped from the TV to the main monitor in Extend mode (Deepin):** They now stay on the TV and fill it. Maximizing again restores the window, and leaving fullscreen returns it to its place on the TV. Windows opened while the mouse is on the TV open there too.
+- **Windows placed on the 2nd Screen window were missing on the TV:** Where no virtual monitor can be created, DLNA and other non-WebRTC casts showed only the empty wallpaper. They now show the windows on top of it too. Thanks to @Gabo-Tech for pointing this out in #2.
 
 ## [1.2.4] - 2026-12-25
 

@@ -176,20 +176,33 @@ def _build_cvt_modeline(width, height, fps, env):
     return fb60.split() if fb60 else None
 
 
-def _is_window_viewable(win_id, env):
+def _window_region(win_id, env):
+    """Visible window's (x, y, width, height) clipped to the screen, or None if it is not visible."""
     if not win_id:
-        return False
+        return None
     try:
-        info = subprocess.check_output(
-            ["xwininfo", "-id", str(win_id)],
-            text=True,
-            timeout=1.5,
-            env=env,
-            stderr=subprocess.DEVNULL,
+        info, screen = (
+            subprocess.check_output(
+                ["xwininfo"] + target,
+                text=True,
+                timeout=1.5,
+                env=env,
+                stderr=subprocess.DEVNULL,
+            )
+            for target in (["-id", str(win_id)], ["-root"])
         )
-        return "Map State: IsViewable" in info
+        if "Map State: IsViewable" not in info:
+            return None
+        x, y, w, h = (
+            int(re.search(rf"{key}:\s*(-?\d+)", info).group(1))
+            for key in ("Absolute upper-left X", "Absolute upper-left Y", "Width", "Height")
+        )
+        sw, sh = (int(re.search(rf"{key}:\s*(\d+)", screen).group(1)) for key in ("Width", "Height"))
+        left, top = max(0, x), max(0, y)
+        w, h = (min(x + w, sw) - left) & ~1, (min(y + h, sh) - top) & ~1
+        return (left, top, w, h) if w >= 64 and h >= 64 else None
     except Exception:
-        return False
+        return None
 
 
 def drop_position(area, start, now, pointer, grab):
@@ -550,15 +563,13 @@ Gtk.main()
                     ).strip()
                     if out:
                         wid = out.splitlines()[-1].strip()
-                        if _is_window_viewable(wid, env):
+                        region = _window_region(wid, env)
+                        if region:
                             return {
                                 "backend": "canvas",
                                 "proc": proc,
                                 "window_id": wid,
-                                "width": cw,
-                                "height": ch,
-                                "x": 0,
-                                "y": 0,
+                                "region": region,
                                 "info": f"2nd Screen Canvas ({cw}×{ch}; enable VKMS for edge-extend)",
                             }
                 except Exception:
@@ -591,7 +602,9 @@ Gtk.main()
                     except Exception:
                         pass
             elif self.backend == "canvas" and self.canvas_proc is not None and self.canvas_proc.poll() is None:
-                if _is_window_viewable(self.canvas_wid, e):
+                region = _window_region(self.canvas_wid, e)
+                if region:
+                    self.geometry.update(zip(("x", "y", "width", "height"), region))
                     return dict(self.geometry)
 
             self.deactivate(env=e)
@@ -627,14 +640,17 @@ Gtk.main()
                 self.canvas_proc = c_res["proc"]
                 self.canvas_wid = c_res["window_id"]
                 self.info_message = c_res["info"]
+                x, y, w, h = c_res["region"]
+                # Capturing the window itself leaves out the windows placed on it, so capture its screen area.
+                # shortcut: a running cast does not follow a moved canvas, re-resolve it if users move it.
                 self.geometry = {
                     "backend": "canvas",
                     "output": "",
-                    "width": c_res["width"],
-                    "height": c_res["height"],
-                    "x": 0,
-                    "y": 0,
-                    "window_id": c_res["window_id"],
+                    "width": w,
+                    "height": h,
+                    "x": x,
+                    "y": y,
+                    "window_id": "",
                     "info": c_res["info"],
                 }
                 return dict(self.geometry)
