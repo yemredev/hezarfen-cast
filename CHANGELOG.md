@@ -10,6 +10,8 @@ the systemd unit names.
 
 ## [Unreleased]
 
+## [1.2.5] - 2027-01-02
+
 ### Fixed
 - **Fullscreen and maximized windows jumped from the TV to the main monitor in Extend mode (Deepin):** They now stay on the TV and fill it. Maximizing again restores the window, and leaving fullscreen returns it to its place on the TV. Windows opened while the mouse is on the TV open there too.
 - **Windows placed on the 2nd Screen window were missing on the TV:** Where no virtual monitor can be created, DLNA and other non-WebRTC casts showed only the empty wallpaper. They now show the windows on top of it too. Thanks to @Gabo-Tech for pointing this out in #2.
@@ -107,7 +109,8 @@ the systemd unit names.
 - Pairing keys are written atomically with `0600` permissions.
 - The installer builds the Deepin Dock plugin in a private temporary directory.
 
-[Unreleased]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.4...HEAD
+[Unreleased]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.5...HEAD
+[1.2.5]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.4...v1.2.5
 [1.2.4]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.3...v1.2.4
 [1.2.3]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/yemredev/hezarfen-cast/compare/v1.2.1...v1.2.2
